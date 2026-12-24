@@ -1,6 +1,7 @@
 // GPL-3.0. Text positions in the editor count Unicode scalar values.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -50,11 +51,13 @@ inline size_t ByteCount(View text) {
   return size;
 }
 
-inline std::string Encode(View text) {
+inline std::string Encode(View text, bool crlf = false, bool bom = false) {
   std::string out;
-  out.reserve(ByteCount(text));
+  out.reserve(ByteCount(text) + (crlf ? std::count(text.begin(), text.end(), '\n') : 0) + (bom ? 3 : 0));
+  if (bom) out += "\xef\xbb\xbf";
   for (char32_t c : text) {
     if (c < 128) {
+      if (crlf && c == '\n') out += '\r';
       out += static_cast<char>(c);
       continue;
     }

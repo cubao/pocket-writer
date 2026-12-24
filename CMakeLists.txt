@@ -10,7 +10,7 @@ if(WRITER_SANITIZE)
 endif()
 
 add_library(writer STATIC
-  core/assets.S
+  core/assets.S core/storage.cpp
   core/editor/command.cpp core/editor/editor.cpp core/editor/engine.cpp
   core/editor/input.cpp core/editor/motion.cpp core/editor/punctuation.cpp
   core/editor/repeat.cpp core/editor/visual.cpp)
@@ -21,7 +21,16 @@ set_property(SOURCE core/assets.S PROPERTY COMPILE_DEFINITIONS
   "PINYIN_FILE=\"${assets}/pinyin.bin\"" "FONT_FILE=\"${assets}/font.bin\"")
 set_property(SOURCE core/assets.S PROPERTY OBJECT_DEPENDS "${assets}/pinyin.bin;${assets}/font.bin")
 
+if(NOT APPLE)
+  find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+  target_link_libraries(writer PRIVATE OpenSSL::Crypto)
+endif()
+
+add_library(host_files STATIC host/host_files.cpp)
+target_include_directories(host_files PUBLIC host)
+target_link_libraries(host_files PUBLIC writer)
+
 enable_testing()
-add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp)
-target_link_libraries(writer_tests PRIVATE writer)
+add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp tests/storage_test.cpp)
+target_link_libraries(writer_tests PRIVATE host_files)
 add_test(NAME writer COMMAND writer_tests)
