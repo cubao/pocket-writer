@@ -363,6 +363,7 @@ TEST(editor, no_vim_and_dynamic_mapping) {
   Fixture f;
   Options o;
   o.vim = false;
+  o.mappings.emplace(",check", "✅");
   f.e.Configure(o);
   ASSERT(f.e.ModeName() == std::string("EDIT"));
   f.Type(U",check nihao ");

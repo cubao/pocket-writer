@@ -34,6 +34,12 @@ void Editor::ToggleVisual(Mode target) {
   mode_ = target;
 }
 
+bool Editor::BlockFits() const {
+  auto a = std::min(anchor_, pos_), b = std::max(anchor_, pos_);
+  return b <= text_.size() && Column(a) <= kMaxBlockColumn && Column(b) <= kMaxBlockColumn &&
+         static_cast<size_t>(std::count(text_.begin() + a, text_.begin() + b, '\n')) < kMaxBlockRows;
+}
+
 Editor::Block Editor::Rectangle() const {
   auto span = [&](size_t p) {
     auto col = Column(p);
@@ -83,7 +89,7 @@ Text Editor::RowText(Range r) const {
   return row;
 }
 
-void Editor::ExpandEdges(std::vector<Range>& rows, char32_t op) {
+bool Editor::ExpandEdges(std::vector<Range>& rows, char32_t op) {
   size_t added = 0;
   for (auto& r : rows) {
     r.start += added;
@@ -91,7 +97,7 @@ void Editor::ExpandEdges(std::vector<Range>& rows, char32_t op) {
     auto expand = [&](size_t p) {
       if (text_[p] != '\t') return;  // both edges can be inside the same tab
       auto w = Width('\t', Column(p));
-      Replace({p, p + 1}, Text(w, ' '));
+      if (!Replace({p, p + 1}, Text(w, ' '))) return;
       added += w - 1;
       r.end += w - 1;
     };
@@ -103,8 +109,10 @@ void Editor::ExpandEdges(std::vector<Range>& rows, char32_t op) {
       expand(r.end - 1);
       r.end -= r.trim_right;
     }
+    if (rejected_) return false;
     r.trim_left = r.trim_right = 0;
   }
+  return true;
 }
 
 void Editor::VisualKey(char32_t c) {
@@ -143,10 +151,13 @@ void Editor::VisualKey(char32_t c) {
       last_search_.clear();
       for (size_t i = 0; i < rows.size(); ++i) {
         if (i) last_search_ += '\n';
+        if (last_search_.size() + rows[i].end - rows[i].start > kMaxPrompt) return Reject();
         last_search_ += RowText(rows[i]);
       }
-    } else
+    } else {
+      if (r.end - r.start > kMaxPrompt) return Reject();
       last_search_ = text_.substr(r.start, r.end - r.start);
+    }
     last_backwards_ = false;
     highlight_ = !last_search_.empty();
     mode_ = Mode::Normal;
@@ -179,7 +190,7 @@ void Editor::VisualKey(char32_t c) {
 void Editor::ReplaceVisual(char32_t c) {
   RememberArea();
   auto ranges = SelectionRanges();
-  if (mode_ == Mode::VisualBlock) ExpandEdges(ranges, 'r');
+  if (mode_ == Mode::VisualBlock && !ExpandEdges(ranges, 'r')) return;
   for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
     auto row = View(text_).substr(it->start, it->end - it->start);
     Text value;
@@ -195,7 +206,7 @@ void Editor::ReplaceVisual(char32_t c) {
       for (auto& ch : value)
         if (ch != '\n') ch = c;
     }
-    Replace(*it, value);
+    if (!Replace(*it, value)) return;
   }
   pos_ = Clamp(ranges.front().start);
   mode_ = Mode::Normal;
@@ -247,7 +258,7 @@ void Editor::FinishBlockInsert() {
   Text value = text_.substr(insertion.start, pos_ - insertion.start);
   for (auto it = insertion.targets.rbegin(); it != insertion.targets.rend(); ++it) {
     size_t at = it->first + value.size();
-    Replace({at, at}, Text(it->second, ' ') + value);
+    if (!Replace({at, at}, Text(it->second, ' ') + value)) return;
   }
   if (!insertion.change) pos_ = insertion.origin;
 }
@@ -258,7 +269,7 @@ void Editor::OperateBlock(char32_t op, Block block) {
     return;
   }
   mode_ = Mode::Normal;
-  if (op != 'y') ExpandEdges(block.rows, op);
+  if (op != 'y' && !ExpandEdges(block.rows, op)) return;
   if (op == 'y' || op == 'c' || op == 'd') {
     register_.clear();
     linewise_ = false;
@@ -290,7 +301,7 @@ void Editor::PasteBlock(Block block, std::optional<View> paste) {
   View value = paste ? *paste : View(register_);
   if (!rectangular && value.empty() && !linewise_) return;
   mode_ = Mode::Normal;
-  ExpandEdges(block.rows, 'p');
+  if (!ExpandEdges(block.rows, 'p')) return;
   size_t start = block.rows.front().start;
   if (!rectangular && value.find('\n') == View::npos) {
     for (auto it = block.rows.rbegin(); it != block.rows.rend(); ++it) {
@@ -327,7 +338,7 @@ void Editor::PutBlock(size_t line, size_t col, const std::vector<Text>& rows, si
     auto x = Column(at);
     if (x < col && at < end && text_[at] == '\t') {
       auto w = Width('\t', x);
-      Replace({at, at + 1}, Text(w, ' '));
+      if (!Replace({at, at + 1}, Text(w, ' '))) return;
       at += col - x;
       x = col;
       end += w - 1;
@@ -337,10 +348,10 @@ void Editor::PutBlock(size_t line, size_t col, const std::vector<Text>& rows, si
     Text value = Text(pad, ' ') + rows[n];
     auto w = Cells(rows[n], x + pad);
     if (at < end && w < width) value.append(width - w, ' ');
-    Replace({at, at}, value);
+    if (!Replace({at, at}, value)) return;
     if (n + 1 == rows.size()) break;
     end += value.size();
-    if (end == text_.size()) Replace({end, end}, U"\n");
+    if (end == text_.size() && !Replace({end, end}, U"\n")) return;
     line = end + 1;
   }
   pos_ = Clamp(first);

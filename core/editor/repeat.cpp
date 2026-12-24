@@ -107,6 +107,10 @@ void Editor::FinishRecording() {
   if (!inserting_) return;
   auto change = std::move(*inserting_);
   inserting_.reset();
+  if (pos_ > insert_start_ + 512) {
+    last_change_.reset();
+    return;
+  }
   if (pos_ > insert_start_) change.inserted = text_.substr(insert_start_, pos_ - insert_start_);
   change.repeat_block = block_insert_.has_value();
   bool changed = changed_before_insert_ && (!block_insert_ || block_insert_->change);
@@ -118,6 +122,7 @@ void Editor::Repeat() {
   if (!last_change_) return;
   const auto& change = *last_change_;
   if (change.visual) SelectArea(*change.visual, true);
+  if (mode_ == Mode::VisualBlock && !BlockFits()) return Reject();
   op_ = change.op;
   waiting_ = change.prefix;
   NormalKey(change.key);

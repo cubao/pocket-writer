@@ -29,8 +29,7 @@ struct Options {
   bool line_numbers = true, expand_tab = true;
   std::string punct = "zh";
   std::string paging = ",.";
-  std::map<std::string, std::string> mappings = {
-      {",check", "✅"}, {",cross", "❌"}, {",star", "⭐"}, {",warn", "⚠️"}, {",ok", "🆗"}};
+  std::map<std::string, std::string> mappings;
 };
 
 struct Composition {
@@ -48,6 +47,10 @@ struct Composition {
 
 class Editor {
  public:
+  static constexpr size_t kMaxText = 6144;
+  static constexpr size_t kMaxPrompt = 96;
+  static constexpr size_t kMaxBlockRows = 32;
+  static constexpr size_t kMaxBlockColumn = 256;
   explicit Editor(Text text = {}, bool english = false)
       : text_(std::move(text)), english_(english) {}
   void Configure(Options options);
@@ -116,7 +119,12 @@ class Editor {
   };
   std::deque<Undo> undo_;
   bool grouping_ = false;
-  void Replace(Range range, View value);
+  bool rejected_ = false;
+  bool Replace(Range range, View value);
+  void Dispatch(const std::string& key, Engine& engine);
+  void TrimHistory();
+  bool BlockFits() const;
+  void Reject() { rejected_ = true; }
   void UndoLast();
   void Insert(View value);
   // A change is the resolved Normal command plus committed text. Repeating a
@@ -143,7 +151,7 @@ class Editor {
   void NormalKey(const std::string& key);
   void CommandKey(const std::string& key);
   void SetOptions(View args);
-  Text ShiftIndent(size_t& start, size_t column, bool right) const;
+  Text ShiftIndent(size_t& start, size_t column, bool right);
   void Operate(char32_t op, Range range, bool linewise);
   void Put(bool after);
   void Join(bool space);
@@ -159,7 +167,7 @@ class Editor {
   };
   Block Rectangle() const;
   Text RowText(Range row) const;
-  void ExpandEdges(std::vector<Range>& rows, char32_t op);
+  bool ExpandEdges(std::vector<Range>& rows, char32_t op);
   void OperateBlock(char32_t op, Block block);
   void BeginBlockInsert(char32_t op, const Block& block);
   void FinishBlockInsert();

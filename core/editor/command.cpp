@@ -33,7 +33,10 @@ void Editor::CommandKey(const std::string& key) {
     if (command_.empty()) mode_ = Mode::Normal;
   } else {
     auto ch = Decode(key);
-    if (ch.size() == 1) command_ += ch;
+    if (ch.size() == 1) {
+      if (command_.size() > kMaxPrompt) return Reject();
+      command_ += ch;
+    }
   }
 }
 

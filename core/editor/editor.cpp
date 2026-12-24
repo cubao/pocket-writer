@@ -73,15 +73,20 @@ void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backw
   }
 }
 
-void Editor::Replace(Range r, View value) {
-  if (r.start == r.end && value.empty()) return;
+bool Editor::Replace(Range r, View value) {
+  if (rejected_ || r.start > r.end || r.end > text_.size() ||
+      value.size() > kMaxText - (text_.size() - (r.end - r.start))) {
+    Reject();
+    return false;
+  }
+  if (r.start == r.end && value.empty()) return true;
   if (inserting_ && r.start < insert_start_) {
     inserting_->erase_left += insert_start_ - r.start;
     insert_start_ = r.start;
   }
   if (inserting_ && r.end > pos_) inserting_->erase_right += r.end - pos_;
   if (!grouping_) {
-    if (undo_.size() >= 50) undo_.pop_front();
+    if (undo_.size() >= 16) undo_.pop_front();
     undo_.push_back({pos_, {}, last_area_});
     grouping_ = true;
   }
@@ -91,6 +96,7 @@ void Editor::Replace(Range r, View value) {
   text_.replace(r.start, r.end - r.start, value);
   selection_end_ = 0;
   ++revision_;
+  return true;
 }
 
 void Editor::UndoLast() {
@@ -111,20 +117,20 @@ void Editor::UndoLast() {
 
 void Editor::Insert(View value) {
   if (mode_ == Mode::Search) {
+    if (search_.size() + value.size() > kMaxPrompt) return Reject();
     search_ += value;
     Preview();
   } else {
     if (block_insert_ && value.find('\n') != View::npos) block_insert_.reset();
     auto r = Selection();
-    Replace(r, value);
-    pos_ = r.start + value.size();
+    if (Replace(r, value)) pos_ = r.start + value.size();
   }
 }
 
 void Editor::Paste(View text) {
   if (text.empty()) return;
   if (mode_ == Mode::Command) {
-    if (text.find_first_of(U"\r\n") == View::npos) command_ += text;
+    if (text.find_first_of(U"\r\n") == View::npos && command_.size() + text.size() <= kMaxPrompt) command_ += text;
     return;
   }
   CancelComposition();
@@ -176,7 +182,72 @@ void Editor::Escape() {
   column_.reset();
 }
 
+// A long continuous insertion is one run, not a vector entry per keystroke.
+// Bound the retained deletion data as well as the number of undo groups.
+void Editor::TrimHistory() {
+  if (undo_.empty()) return;
+  auto& edits = undo_.back().edits;
+  while (edits.size() >= 2) {
+    auto& prev = edits[edits.size() - 2];
+    auto& next = edits.back();
+    if (next.start == prev.start + prev.inserted && next.removed.empty()) {
+      prev.inserted += next.inserted;
+    } else if (!next.inserted && next.start >= prev.start &&
+               next.start + next.removed.size() == prev.start + prev.inserted) {
+      prev.inserted -= next.removed.size();
+    } else break;
+    edits.pop_back();
+  }
+  size_t bytes = 0;
+  for (auto& group : undo_) {
+    bytes += group.edits.capacity() * sizeof(Edit);
+    for (auto& edit : group.edits) bytes += edit.removed.size() * sizeof(char32_t);
+  }
+  while (bytes > 8192 && !undo_.empty()) {
+    const auto& group = undo_.front();
+    bytes -= group.edits.capacity() * sizeof(Edit);
+    for (auto& edit : group.edits) bytes -= edit.removed.size() * sizeof(char32_t);
+    undo_.pop_front();
+  }
+  if (undo_.empty()) grouping_ = false;
+}
+
 void Editor::Key(const std::string& key, Engine& engine) {
+  const auto before = revision_, start = pos_;
+  rejected_ = false;
+  Dispatch(key, engine);
+  if (mode_ == Mode::VisualBlock && !BlockFits()) Reject();
+  if (rejected_) {
+    // Roll back every splice of this key (including a multi-row paste), but
+    // preserve text entered before it within the same Insert session.
+    while (revision_ > before && !undo_.empty()) {
+      auto& edits = undo_.back().edits;
+      auto& edit = edits.back();
+      text_.replace(edit.start, edit.inserted, edit.removed);
+      edits.pop_back();
+      if (edits.empty()) undo_.pop_back();
+      --revision_;
+    }
+    pos_ = Clamp(start);
+    CancelComposition();
+    mode_ = Mode::Normal;
+    grouping_ = comma_ = false;
+    op_ = waiting_ = 0;
+    selection_end_ = 0;
+    inserting_.reset();
+    last_change_.reset();
+    block_insert_.reset();
+    last_area_.reset();
+    column_.reset();
+    command_.clear();
+    search_.clear();
+    message_ = U"已达编辑上限，本次操作已取消";
+    rejected_ = false;
+  }
+  if (before != revision_) TrimHistory();
+}
+
+void Editor::Dispatch(const std::string& key, Engine& engine) {
   if (key == "Ctrl+Space") return;  // reserved for the system input source
   message_.clear();
   if (key == "Escape" || key == "Ctrl+[" || key == "Ctrl+C") {
@@ -218,7 +289,7 @@ void Editor::StartInsert(char32_t cmd) {
   if (cmd == 'a' && pos_ < End(pos_)) ++pos_;
   if (cmd == 'o' || cmd == 'O') {
     size_t at = cmd == 'o' ? End(pos_) : Start(pos_);
-    Replace({at, at}, U"\n");
+    if (!Replace({at, at}, U"\n")) return;
     pos_ = at + (cmd == 'o');
   }
   mode_ = Mode::Insert;
@@ -226,7 +297,7 @@ void Editor::StartInsert(char32_t cmd) {
 
 // Re-encode only the whitespace changed by > or <. Preserve a 4-cell
 // shift even when the left edge of a rectangle isn't a tab stop.
-Text Editor::ShiftIndent(size_t& start, size_t column, bool right) const {
+Text Editor::ShiftIndent(size_t& start, size_t column, bool right) {
   size_t end = column;
   while (start < text_.size() && (text_[start] == ' ' || text_[start] == '\t'))
     end += Width(text_[start++], end);
@@ -240,6 +311,10 @@ Text Editor::ShiftIndent(size_t& start, size_t column, bool right) const {
       indent += '\t';
       column += Width('\t', column);
     }
+  }
+  if (end - column > kMaxText) {
+    Reject();
+    return {};
   }
   indent.append(end - column, ' ');
   return indent;
@@ -256,6 +331,7 @@ void Editor::Operate(char32_t op, Range r, bool linewise) {
     for (size_t i = a; i <= b;) {
       size_t end = End(i);
       if (end > i) result += ShiftIndent(i, 0, op == '>');
+      if (result.size() + end - i > kMaxText) return Reject();
       result.append(text_, i, end - i);
       if (end == b) break;
       result += '\n';

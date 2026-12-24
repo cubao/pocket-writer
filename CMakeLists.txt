@@ -22,6 +22,6 @@ set_property(SOURCE core/assets.S PROPERTY COMPILE_DEFINITIONS
 set_property(SOURCE core/assets.S PROPERTY OBJECT_DEPENDS "${assets}/pinyin.bin;${assets}/font.bin")
 
 enable_testing()
-add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp)
+add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp)
 target_link_libraries(writer_tests PRIVATE writer)
 add_test(NAME writer COMMAND writer_tests)
