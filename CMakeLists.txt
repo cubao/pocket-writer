@@ -50,3 +50,8 @@ find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 add_test(NAME api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_api.py")
 add_test(NAME sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sync.py")
 set_tests_properties(api sync PROPERTIES ENVIRONMENT "WRITER_EXE=$<TARGET_FILE:pocket-writer>" TIMEOUT 45)
+
+add_executable(editor_stress tests/editor_stress.cpp)
+target_link_libraries(editor_stress PRIVATE writer)
+add_test(NAME editor_stress COMMAND editor_stress)
+set_tests_properties(editor_stress PROPERTIES TIMEOUT 45)
