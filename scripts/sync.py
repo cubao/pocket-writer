@@ -27,6 +27,10 @@ class SyncError(Exception):
     pass
 
 
+class UnsupportedDraft(SyncError):
+    """An existing entry on the SD card that the firmware refuses to open."""
+
+
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -91,6 +95,9 @@ class Device:
                 raise SyncError("设备文稿已变化，请重新同步")
             if response.status == 401:
                 raise SyncError("同步码错误或已失效")
+            if method == "GET" and path.startswith("/api/file?") and response.status in (400, 413):
+                raise UnsupportedDraft("需要 UTF-8 纯文本和统一换行符" if response.status == 400
+                                       else f"超过 {MAX_CHARS} 字符")
             if response.status not in (200, 201):
                 raise SyncError(f"设备返回 HTTP {response.status}，请求路径 {path}")
             payload = response.read(MAX_BYTES + 1)
@@ -117,12 +124,21 @@ class Device:
             if not valid_name(name) or name in result:
                 raise SyncError(f"设备文稿名无效或重复 {name!r}")
             size = entry.get("size")
-            if type(size) is not int or not 0 <= size <= MAX_BYTES:
+            if type(size) is not int or size < 0:
                 raise SyncError(f"设备文稿大小无效 {name!r}")
             result[name] = size
         check_aliases(result)
         for name, length in result.items():
-            data, tag = self.request("GET", self.path(name))
+            try:
+                if length > MAX_BYTES:
+                    raise UnsupportedDraft(f"超过 {MAX_BYTES} 字节")
+                data, tag = self.request("GET", self.path(name))
+            except UnsupportedDraft as error:
+                # Keep the name occupied even without bytes. --two-way must
+                # never treat this as a missing file and try to publish over it.
+                result[name] = None
+                print(f"跳过设备文稿 {name}，{error}。请在卡上检查原文件。")
+                continue
             if len(data) != length or tag != '"' + sha(data) + '"':
                 raise SyncError(f"{name} 传输校验失败或内容已变，请重试")
             validate(data, name)
@@ -306,14 +322,18 @@ def sync(device, repo, remote, two_way, resolved):
     local = repo.local()
     check_aliases(set(local) | set(remote))
     for name in resolved:
-        if name not in local or name not in remote or pending.get(name) != sha(remote[name]):
+        if name not in local or remote.get(name) is None or pending.get(name) != sha(remote[name]):
             raise SyncError(f"缺少当前设备版本的冲突记录，请先同步并核对 {name!r}")
         repo.snapshot(name, remote[name], required=True)
 
     expected = {}
     conflicts = 0
+    skipped = 0
     for name in sorted(set(local) | set(remote)):
         src, dst = remote.get(name), local.get(name)
+        if name in remote and src is None:
+            skipped += 1
+            continue
         old = base.get(name)
         source = sha(src) if src is not None else None
         target = sha(dst) if dst is not None else None
@@ -352,7 +372,7 @@ def sync(device, repo, remote, two_way, resolved):
     if conflicts:
         print(f"{conflicts} 处冲突，合并后可用 --two-way --resolve 文件名")
         return 2
-    return 0
+    return 3 if skipped else 0
 
 
 def main():

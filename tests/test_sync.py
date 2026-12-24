@@ -115,6 +115,27 @@ class Sync(unittest.TestCase):
         self.sync("--two-way", code=1)
         self.assertEqual("x4", device.read_text())
 
+    def test_foreign_entries_on_card_do_not_hide_good_drafts_or_allow_overwrite(self):
+        bad = {"long.txt": b"z" * 6145, "binary.txt": b"\xff", "book.md": b"a" * 30000}
+        (self.remote / "ok.txt").write_text("first")
+        self.sync()
+        for name, data in bad.items():
+            (self.remote / name).write_bytes(data)
+            (self.drafts / name).write_bytes(b"keep")
+        (self.remote / "ok.txt").write_text("second")
+        result = self.sync("--two-way", code=3)
+        self.assertEqual(b"second", self.git("show", "HEAD:drafts/ok.txt"))
+        for name, data in bad.items():
+            self.assertIn(name, result)
+            self.assertEqual(data, (self.remote / name).read_bytes())
+            self.assertEqual(b"keep", (self.drafts / name).read_bytes())
+        self.sync("--two-way", "--resolve", "binary.txt", code=1)
+        self.assertEqual(b"\xff", (self.remote / "binary.txt").read_bytes())
+        (self.remote / "long.txt").write_bytes(b"shorter")
+        self.sync("--two-way", code=2)
+        self.assertEqual(b"shorter", (self.remote / "long.txt").read_bytes())
+        self.assertEqual(b"keep", (self.drafts / "long.txt").read_bytes())
+
     def test_reject_wrong_repo_and_local_symlinks(self):
         (self.remote / "test.txt").write_text("device")
         self.repo.mkdir()
