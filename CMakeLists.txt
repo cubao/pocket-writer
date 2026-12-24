@@ -46,6 +46,10 @@ add_executable(writer_tests
 target_link_libraries(writer_tests PRIVATE virtual_x4)
 add_test(NAME writer COMMAND writer_tests)
 
+add_executable(recovery_tests tests/test_main.cpp tests/recovery/recovery_test.cpp src/boot_recovery.cpp)
+target_include_directories(recovery_tests PRIVATE tests/recovery tests src)
+add_test(NAME recovery COMMAND recovery_tests)
+
 add_executable(pocket-writer host/main.cpp)
 target_link_libraries(pocket-writer PRIVATE virtual_x4)
 

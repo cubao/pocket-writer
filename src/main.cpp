@@ -7,7 +7,9 @@
 #include <SPI.h>
 #include <XteinkDetect.h>
 #include <driver/gpio.h>
+#include <esp_system.h>
 
+#include "boot_recovery.h"
 #include "device.h"
 #include "sd_files.h"
 #include "x4_panel.h"
@@ -144,15 +146,26 @@ void input(uint32_t now) {
 void setup() {
   BoardConfig::holdPowerRails();
   Serial.begin(115200);
+  buttons.begin();
+  const auto recovery = writer::selectRecovery(buttons);
+  if (recovery == writer::Recovery::Selected) esp_restart();
   freeink::applyXteinkDisplayController();
   SPI.begin(pins.sclk, BoardConfig::ACTIVE.sd.miso, pins.mosi, pins.cs);
-  buttons.begin();
   displayReady = writer::panel::begin();
   memory("panel");
-  if (displayReady)
+  if (displayReady) {
+    if (recovery == writer::Recovery::Unavailable) {
+      Serial.println("[X4] recovery unavailable");
+      auto screen = writer::panel::acquire();
+      screen.begin("口袋写字机");
+      screen.row(4, "无法切换系统，继续启动写字机。");
+      writer::panel::present(true);
+      delay(2000);
+    }
     mount();
-  else
+  } else {
     Serial.println("[X4] no 800x480 framebuffer");
+  }
 }
 
 void loop() {
