@@ -36,7 +36,9 @@ TEST(storage, names_and_limits) {
   for (auto s : {"", "\xef\xbb\xbf", "中文\tEnglish\n", "a\r\nb\r\n", "\xef\xbb\xbf中文\r\n𠮷", "no EOL"}) {
     Format style;
     ASSERT_EQ(validate(s, &style), Error::Ok);
-    ASSERT_EQ(pack(unpack(s, style), style), s);
+    Buffer buffer;
+    ASSERT_EQ(pack(unpack(s, style), style, buffer), Error::Ok);
+    ASSERT_EQ(buffer.view(), s);
   }
   ASSERT_EQ(digest(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
@@ -129,4 +131,50 @@ TEST(storage, bounded_directory_and_no_symlink_access) {
   ASSERT_EQ(list.size(), kMaxFiles);
   f.tmp.put("extra.md", "");
   ASSERT_EQ(f.docs.list(list), Error::Full);
+}
+
+TEST(storage, streamed_boundary_and_corrupt_readback) {
+  struct Corrupt : writer::HostFiles {
+    using HostFiles::HostFiles;
+    size_t largest = 0;
+    bool inject = false;
+    Error stream(const std::string& name, const Receiver& receiver) override {
+      size_t index = 0;
+      return HostFiles::stream(name, [&](size_t total, std::string_view part) {
+        largest = std::max(largest, part.size());
+        if (inject && name == "large.md.pw-new" && index++ == 2) {
+          std::string altered(part);
+          altered[0] = 'z';
+          return receiver(total, altered);
+        }
+        return receiver(total, part);
+      });
+    }
+  };
+  test::Temp tmp;
+  Corrupt storage(tmp.path);
+  Documents docs(storage);
+  std::string original(511, 'a');
+  original += "汉字";
+  original += std::string(4000, 'b');
+  tmp.put("large.md", original);
+  std::string hash;
+  ASSERT_EQ(storage.version("large.md", hash), Error::Ok);
+  ASSERT_EQ(hash, digest(original));
+  Buffer encoded;
+  ASSERT_EQ(encoded.allocate(kMaxBytes), Error::Ok);
+  auto* reserved = encoded.data.get();
+  szvim::Text maximum(szvim::Editor::kMaxText, U'𠮷');
+  ASSERT_EQ(pack(maximum, {true, false}, encoded), Error::Ok);
+  ASSERT_EQ(encoded.size, kMaxBytes);
+  storage.inject = true;
+  ASSERT_EQ(docs.put("large.md", encoded.view(), hash), Error::Io);
+  ASSERT_EQ(tmp.get("large.md"), original);
+  storage.inject = false;
+  ASSERT_EQ(docs.put("large.md", encoded.view(), hash), Error::Ok);
+  ASSERT_EQ(tmp.get("large.md"), encoded.view());
+  ASSERT_EQ(storage.largest, 512u);
+  ASSERT_EQ(pack(U"short", {}, encoded), Error::Ok);
+  ASSERT_EQ(encoded.data.get(), reserved);
+  ASSERT_EQ(encoded.view(), "short");
 }

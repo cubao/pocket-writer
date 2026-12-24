@@ -152,3 +152,17 @@ TEST(workspace, input_preferences_and_actions) {
   ASSERT_EQ(w.takeAction(), Action::Sync);
   ASSERT_EQ(s.tmp.get("draft.txt"), "你好");
 }
+
+TEST(workspace, retains_one_text_allocation_between_files) {
+  Session s;
+  s.tmp.put("a.txt", std::string(6144, 'x'));
+  s.tmp.put("b.txt", "second");
+  s.app.start();
+  const auto* storage = s.app.editor()->text().data();
+  s.type("gt");
+  ASSERT_EQ(s.app.editor()->text(), U"second");
+  ASSERT_EQ(s.app.editor()->text().data(), storage);
+  s.type(":Te\ng\n");
+  ASSERT_EQ(s.app.editor()->text().size(), 6144u);
+  ASSERT_EQ(s.app.editor()->text().data(), storage);
+}

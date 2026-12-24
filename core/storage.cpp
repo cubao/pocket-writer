@@ -1,6 +1,7 @@
 #include "storage.h"
 
 #include <algorithm>
+#include <cstring>
 #include <new>
 
 #ifdef ARDUINO
@@ -8,7 +9,7 @@
 #elif defined(__APPLE__)
 #include <CommonCrypto/CommonDigest.h>
 #else
-#include <openssl/sha.h>
+#include <openssl/evp.h>
 #endif
 
 namespace writer {
@@ -70,23 +71,83 @@ bool validName(std::string_view name) {
   });
 }
 
-std::string digest(std::string_view bytes) {
-  unsigned char hash[32];
-  auto* data = reinterpret_cast<const unsigned char*>(bytes.empty() ? "" : bytes.data());
+namespace {
+class Hash {
 #ifdef ARDUINO
-  if (mbedtls_sha256(data, bytes.size(), hash, 0)) return {};
-#elif defined(__APPLE__)
-  CC_SHA256(data, static_cast<CC_LONG>(bytes.size()), hash);
-#else
-  if (!SHA256(data, bytes.size(), hash)) return {};
-#endif
-  static constexpr char hex[] = "0123456789abcdef";
-  std::string result(64, '0');
-  for (size_t i = 0; i < sizeof(hash); ++i) {
-    result[2 * i] = hex[hash[i] >> 4];
-    result[2 * i + 1] = hex[hash[i] & 15];
+  mbedtls_sha256_context context_{};
+
+ public:
+  Hash() { mbedtls_sha256_init(&context_); }
+  ~Hash() { mbedtls_sha256_free(&context_); }
+  bool begin() { return !mbedtls_sha256_starts(&context_, 0); }
+  bool update(const unsigned char* bytes, size_t len) {
+    return !mbedtls_sha256_update(&context_, bytes, len);
   }
-  return result;
+  bool finish(unsigned char* out) { return !mbedtls_sha256_finish(&context_, out); }
+#elif defined(__APPLE__)
+  CC_SHA256_CTX context_{};
+
+ public:
+  bool begin() { return CC_SHA256_Init(&context_); }
+  bool update(const unsigned char* bytes, size_t len) {
+    return CC_SHA256_Update(&context_, bytes, static_cast<CC_LONG>(len));
+  }
+  bool finish(unsigned char* out) { return CC_SHA256_Final(out, &context_); }
+#else
+  EVP_MD_CTX* context_ = EVP_MD_CTX_new();
+
+ public:
+  ~Hash() { EVP_MD_CTX_free(context_); }
+  bool begin() { return context_ && EVP_DigestInit_ex(context_, EVP_sha256(), nullptr) == 1; }
+  bool update(const unsigned char* bytes, size_t len) { return EVP_DigestUpdate(context_, bytes, len) == 1; }
+  bool finish(unsigned char* out) { return EVP_DigestFinal_ex(context_, out, nullptr) == 1; }
+#endif
+  bool append(std::string_view chunk) {
+    return chunk.empty() || update(reinterpret_cast<const unsigned char*>(chunk.data()), chunk.size());
+  }
+  std::string hexDigest() {
+    unsigned char hash[32];
+    if (!finish(hash)) return {};
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string result(64, '0');
+    for (size_t i = 0; i < sizeof(hash); ++i) {
+      result[2 * i] = hex[hash[i] >> 4];
+      result[2 * i + 1] = hex[hash[i] & 15];
+    }
+    return result;
+  }
+};
+}  // namespace
+
+std::string digest(std::string_view bytes) {
+  Hash hash;
+  if (!hash.begin() || !hash.append(bytes)) return {};
+  return hash.hexDigest();
+}
+
+Error Files::version(const std::string& name, std::string& result) {
+  Hash hash;
+  if (!hash.begin()) return Error::Io;
+  auto error = stream(
+      name, [&](size_t, std::string_view chunk) { return hash.append(chunk) ? Error::Ok : Error::Io; });
+  if (error != Error::Ok) return error;
+  result = hash.hexDigest();
+  return result.empty() ? Error::Io : Error::Ok;
+}
+
+Error Files::read(const std::string& name, Buffer& bytes) {
+  size_t received = 0;
+  auto error = stream(name, [&](size_t length, std::string_view chunk) {
+    if (!received) {
+      if (auto e = bytes.allocate(length); e != Error::Ok) return e;
+    }
+    if (length != bytes.size || chunk.size() > bytes.size - received) return Error::Io;
+    if (!chunk.empty()) std::memcpy(bytes.data.get() + received, chunk.data(), chunk.size());
+    received += chunk.size();
+    return Error::Ok;
+  });
+  if (error == Error::Ok && received != bytes.size) return Error::Io;
+  return error;
 }
 
 Error validate(std::string_view bytes, Format* format) {
@@ -119,9 +180,9 @@ Error validate(std::string_view bytes, Format* format) {
   return Error::Ok;
 }
 
-szvim::Text unpack(std::string_view bytes, Format format) {
+szvim::Text unpack(std::string_view bytes, Format format, szvim::Text text) {
   if (format.bom) bytes.remove_prefix(3);
-  szvim::Text text;
+  text.clear();
   text.reserve(szvim::Editor::kMaxText);
   szvim::VisitUtf8(bytes, [&](char32_t c) {
     if (c != '\r') text += c;
@@ -130,17 +191,20 @@ szvim::Text unpack(std::string_view bytes, Format format) {
   return text;
 }
 
-std::string pack(szvim::View text, Format style) {
-  return szvim::Encode(text, style.crlf, style.bom);
+Error pack(szvim::View text, Format style, Buffer& target) {
+  auto e = target.allocate(szvim::ByteCount(text, style.crlf, style.bom));
+  if (e == Error::Ok) szvim::EncodeInto(target.data.get(), text, style.crlf, style.bom);
+  return e;
 }
 
 Error Buffer::allocate(uint64_t length) {
   size = 0;
-  data.reset();
   if (length > kMaxBytes) return Error::TooLarge;
-  if (!length) return Error::Ok;
-  data.reset(new (std::nothrow) char[length]);
-  if (!data) return Error::Memory;
+  if (length > capacity) {
+    data.reset(new (std::nothrow) char[length]);
+    capacity = data ? length : 0;
+    if (!data) return Error::Memory;
+  }
   size = length;
   return Error::Ok;
 }
@@ -231,21 +295,25 @@ Error Documents::put(const std::string& name, std::string_view bytes, std::strin
   if (base.empty()) {
     if (auto e = canCreate(name); e != Error::Ok) return e;
   } else {
-    Buffer current;
-    auto e = get(name, current);
+    if (auto e = recover(name); e != Error::Ok) return e;
+    std::string current;
+    auto e = files_.version(name, current);
     if (e == Error::NotFound) return Error::Conflict;
     if (e != Error::Ok) return e;
-    if (digest(current.view()) != base) return Error::Conflict;
-    if (current.view() == bytes) return Error::Ok;
+    if (current != base) return Error::Conflict;
+    if (digest(bytes) == current) return Error::Ok;
   }
 
   const auto stage = name + std::string(kStage), old = name + std::string(kBackup);
   if (!files_.create(stage, bytes)) return Error::Io;
-  {
-    Buffer check;
-    const auto e = files_.read(stage, check);
-    if (e != Error::Ok || check.view() != bytes) return e == Error::Ok ? Error::Io : e;
-  }
+  auto remaining = bytes;
+  const auto checked = files_.stream(stage, [&](size_t length, std::string_view chunk) {
+    if (length != bytes.size() || remaining.substr(0, chunk.size()) != chunk) return Error::Io;
+    remaining.remove_prefix(chunk.size());
+    return Error::Ok;
+  });
+  if (checked != Error::Ok) return checked;
+  if (!remaining.empty()) return Error::Io;
   if (!base.empty() && !files_.move(name, old)) return Error::Io;
   if (!files_.move(stage, name)) {
     if (!base.empty()) files_.move(old, name);

@@ -26,11 +26,12 @@ bool SdFiles::visit(const Visitor& visitor) {
     FsFile file;
     if (!file.openNext(&dir, O_RDONLY)) return !dir.getError();
     if (!file.isFile()) continue;
-    // One extra UTF-8 character past the longest internal suffix prevents
-    // accidentally treating a truncated, longer name as a writer file.
-    char name[kMaxName + 16]{};
+    // getName8() returns zero if the UTF-8 name cannot fit. Let long
+    // unrelated FAT names pass through so one file cannot hide all drafts.
+    char name[255 * 3 + 1]{};
     size_t length = file.getName(name, sizeof(name));
-    if (!length || file.getError()) return false;
+    if (file.getError()) return false;
+    if (!length || length > kMaxName + 9) continue;
     if (!visitor({name, length}, file.fileSize())) return true;
   }
 }
@@ -40,17 +41,20 @@ bool SdFiles::exists(const std::string& name) {
   return SdMan.exists(path(name).c_str());
 }
 
-Error SdFiles::read(const std::string& name, Buffer& bytes) {
+Error SdFiles::stream(const std::string& name, const Receiver& receive) {
   panel::finish();
   auto file = SdMan.open(path(name).c_str());
   if (!file) return exists(name) ? Error::Io : Error::NotFound;
   if (!file.isFile()) return Error::Io;
-  if (auto e = bytes.allocate(file.fileSize()); e != Error::Ok) return e;
-  size_t pos = 0;
-  while (pos < bytes.size) {
-    int n = file.read(bytes.data.get() + pos, bytes.size - pos);
+  if (file.fileSize() > kMaxBytes) return Error::TooLarge;
+  const size_t size = file.fileSize();
+  if (!size) return file.getError() ? Error::Io : receive(0, {});
+  char chunk[512];
+  for (size_t pos = 0; pos < size;) {
+    int n = file.read(chunk, std::min(size - pos, sizeof(chunk)));
     if (n <= 0) return Error::Io;
-    pos += static_cast<size_t>(n);
+    if (auto e = receive(size, {chunk, static_cast<size_t>(n)}); e != Error::Ok) return e;
+    pos += n;
   }
   return file.getError() ? Error::Io : Error::Ok;
 }

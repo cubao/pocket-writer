@@ -32,23 +32,27 @@ bool HostFiles::exists(const std::string& name) {
   return fs::exists(fs::symlink_status(root_ / name, ec));
 }
 
-Error HostFiles::read(const std::string& name, Buffer& bytes) {
+Error HostFiles::stream(const std::string& name, const Receiver& receive) {
   int fd = open((root_ / name).c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   if (fd < 0) return errno == ENOENT ? Error::NotFound : Error::Io;
   struct stat st{};
   Error error = Error::Io;
-  if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) error = bytes.allocate(st.st_size);
-  size_t pos = 0;
-  while (error == Error::Ok && pos < bytes.size) {
-    auto n = ::read(fd, bytes.data.get() + pos, bytes.size - pos);
+  if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0)
+    error = static_cast<uint64_t>(st.st_size) <= kMaxBytes ? Error::Ok : Error::TooLarge;
+  char chunk[512];
+  size_t pos = 0, size = st.st_size;
+  if (error == Error::Ok && !size) error = receive(0, {});
+  while (error == Error::Ok && pos < size) {
+    auto n = ::read(fd, chunk, std::min(size - pos, sizeof(chunk)));
     if (n < 0 && errno == EINTR) continue;
-    if (n <= 0)
+    if (n <= 0) {
       error = Error::Io;
-    else
-      pos += static_cast<size_t>(n);
+      break;
+    }
+    error = receive(size, {chunk, static_cast<size_t>(n)});
+    pos += n;
   }
-  char extra;
-  if (error == Error::Ok && ::read(fd, &extra, 1) != 0) error = Error::Io;
+  if (error == Error::Ok && ::read(fd, chunk, 1) != 0) error = Error::Io;
   close(fd);
   return error;
 }

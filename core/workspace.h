@@ -55,9 +55,12 @@ class Workspace {
   void command(std::string cmd);
   void cycle(bool forward);
   bool setLayout(std::string_view value);
+  void stash();
   void install(szvim::Text text, const std::string& name, std::string version, Format style);
 
   Documents& docs_;
+  Buffer io_;
+  szvim::Text spare_;
   szvim::Engine engine_;
   std::optional<szvim::Editor> editor_, prompt_;
   Page page_ = Page::Files;

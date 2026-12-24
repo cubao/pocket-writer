@@ -68,6 +68,7 @@ class Editor {
     return mode_ == Mode::Visual || mode_ == Mode::VisualLine || mode_ == Mode::VisualBlock;
   }
   const Text& text() const { return text_; }
+  Text takeText() && { return std::move(text_); }
   size_t cursor() const { return pos_; }
   // DOM selections are contiguous. A block uses a collapsed caret and one range per row.
   Range Selection() const;

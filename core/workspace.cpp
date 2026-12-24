@@ -77,19 +77,28 @@ void Workspace::install(szvim::Text text, const std::string& name, std::string v
   notice_.clear();
 }
 
-bool Workspace::open(const std::string& name) {
-  Buffer bytes;
-  if (!report(docs_.get(name, bytes))) return false;
-  Format format;
-  if (!report(validate(bytes.view(), &format))) return false;
-  auto version = digest(bytes.view());
-  if (version.empty()) return report(Error::Io);
+void Workspace::stash() {
+  if (!editor_) return;
+  spare_ = std::move(*editor_).takeText();
+  spare_.clear();
   editor_.reset();
-  install(unpack(bytes.view(), format), name, std::move(version), format);
+}
+
+bool Workspace::open(const std::string& name) {
+  if (!report(docs_.get(name, io_))) return false;
+  Format format;
+  if (!report(validate(io_.view(), &format))) return false;
+  auto version = digest(io_.view());
+  if (version.empty()) return report(Error::Io);
+  stash();
+  install(unpack(io_.view(), format, std::move(spare_)), name, std::move(version), format);
   return true;
 }
 
 void Workspace::start(const std::string& preferred) {
+  // Reserve the two document-sized blocks before starting the BLE stack.
+  spare_.reserve(szvim::Editor::kMaxText);
+  if (!report(io_.allocate(kMaxBytes))) return;
   if (!preferred.empty() && open(preferred)) return;
   if (!report(docs_.list(files_))) return;
   if (!files_.empty()) {
@@ -104,7 +113,11 @@ bool Workspace::save(const std::string& target) {
   bool copy = !target.empty() && target != name_;
   if (!copy && !dirty()) return true;
   const auto& dest = copy ? target : name_;
-  const auto bytes = pack(editor_->text(), style_);
+  if (!report(pack(editor_->text(), style_, io_))) {
+    saveFailed_ = true;
+    return false;
+  }
+  auto bytes = io_.view();
   auto version = digest(bytes);
   if (version.empty() || !report(docs_.put(dest, bytes, copy ? std::string_view() : version_))) {
     if (version.empty()) report(Error::Io);
@@ -144,7 +157,7 @@ void Workspace::browse(bool discard) {
     index_ = 0;
     return;
   }
-  editor_.reset();
+  stash();
   prompt_.reset();
   page_ = Page::Files;
   select(name_);
@@ -290,6 +303,8 @@ void Workspace::request(Action action) {
     resumeEditor_ = editor_.has_value();
     resumeCursor_ = editor_ ? editor_->cursor() : 0;
     editor_.reset();
+    io_ = {};
+    szvim::Text().swap(spare_);
     std::vector<FileInfo>().swap(files_);
     page_ = Page::Suspended;
   }
@@ -303,6 +318,8 @@ Action Workspace::takeAction() {
 void Workspace::resume() {
   if (page_ != Page::Suspended) return;
   page_ = Page::Files;
+  spare_.reserve(szvim::Editor::kMaxText);
+  if (!report(io_.allocate(kMaxBytes))) return;
   if (resumeEditor_ && !name_.empty() && open(name_)) {
     size_t at = std::min(resumeCursor_, editor_->text().size());
     if (at && at == editor_->text().size() && editor_->text().back() != '\n') --at;

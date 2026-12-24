@@ -24,8 +24,7 @@ struct Format {
   bool crlf = false;
 };
 Error validate(std::string_view bytes, Format* format = nullptr);
-szvim::Text unpack(std::string_view bytes, Format format);
-std::string pack(szvim::View text, Format format);
+szvim::Text unpack(std::string_view bytes, Format format, szvim::Text reuse = {});
 
 struct FileInfo {
   std::string name;
@@ -35,10 +34,12 @@ struct FileInfo {
 // The large, transient input buffer must not sit on the Arduino loop stack.
 struct Buffer {
   std::unique_ptr<char[]> data;
-  size_t size = 0;
+  size_t size = 0, capacity = 0;
   Error allocate(uint64_t length);
   std::string_view view() const { return {data ? data.get() : "", size}; }
 };
+
+Error pack(szvim::View text, Format format, Buffer& target);
 
 // All paths are single names relative to one dedicated directory. create()
 // flushes and closes before success. Neither create() nor move() replaces.
@@ -48,7 +49,12 @@ class Files {
   virtual ~Files() = default;
   virtual bool visit(const Visitor& visitor) = 0;
   virtual bool exists(const std::string& name) = 0;
-  virtual Error read(const std::string& name, Buffer& bytes) = 0;
+  // Delivered in bounded chunks with a known total. Called once with an
+  // empty view for a zero-length file. Any error stops the transfer.
+  using Receiver = std::function<Error(size_t total, std::string_view chunk)>;
+  virtual Error stream(const std::string& name, const Receiver& receive) = 0;
+  Error read(const std::string& name, Buffer& bytes);
+  Error version(const std::string& name, std::string& hash);
   virtual bool create(const std::string& name, std::string_view bytes) = 0;
   virtual bool move(const std::string& from, const std::string& to) = 0;
   virtual bool remove(const std::string& name) = 0;

@@ -45,35 +45,47 @@ inline Text Decode(std::string_view input) {
   return result;
 }
 
-inline size_t ByteCount(View text) {
-  size_t size = 0;
-  for (char32_t c : text) size += c < 128 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+inline size_t ByteCount(View text, bool crlf = false, bool bom = false) {
+  size_t size = bom ? 3 : 0;
+  for (char32_t c : text) {
+    if (crlf && c == '\n') ++size;
+    size += c < 128 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
   return size;
 }
 
-inline std::string Encode(View text, bool crlf = false, bool bom = false) {
-  std::string out;
-  out.reserve(ByteCount(text) + (crlf ? std::count(text.begin(), text.end(), '\n') : 0) + (bom ? 3 : 0));
-  if (bom) out += "\xef\xbb\xbf";
+// The caller supplies exactly ByteCount() bytes. A fixed-size card transfer
+// buffer avoids allocating a second, potentially very large std::string.
+inline void EncodeInto(char* out, View text, bool crlf = false, bool bom = false) {
+  if (bom) {
+    *out++ = '\xef';
+    *out++ = '\xbb';
+    *out++ = '\xbf';
+  }
   for (char32_t c : text) {
     if (c < 128) {
-      if (crlf && c == '\n') out += '\r';
-      out += static_cast<char>(c);
+      if (crlf && c == '\n') *out++ = '\r';
+      *out++ = static_cast<char>(c);
       continue;
     }
     if (c < 0x800) {
-      out += static_cast<char>(0xc0 | (c >> 6));
+      *out++ = static_cast<char>(0xc0 | (c >> 6));
     } else {
       if (c < 0x10000) {
-        out += static_cast<char>(0xe0 | (c >> 12));
+        *out++ = static_cast<char>(0xe0 | (c >> 12));
       } else {
-        out += static_cast<char>(0xf0 | (c >> 18));
-        out += static_cast<char>(0x80 | ((c >> 12) & 63));
+        *out++ = static_cast<char>(0xf0 | (c >> 18));
+        *out++ = static_cast<char>(0x80 | ((c >> 12) & 63));
       }
-      out += static_cast<char>(0x80 | ((c >> 6) & 63));
+      *out++ = static_cast<char>(0x80 | ((c >> 6) & 63));
     }
-    out += static_cast<char>(0x80 | (c & 63));
+    *out++ = static_cast<char>(0x80 | (c & 63));
   }
+}
+
+inline std::string Encode(View text, bool crlf = false, bool bom = false) {
+  std::string out(ByteCount(text, crlf, bom), '\0');
+  EncodeInto(out.data(), text, crlf, bom);
   return out;
 }
 }  // namespace szvim
