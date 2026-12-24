@@ -1,7 +1,8 @@
-.PHONY: test sanitize firmware image-check card-test
+.PHONY: test sanitize firmware image-check card-test simulator sim
 BUILD ?= build/host
 PYTHON ?= python3
 PIO ?= $(if $(wildcard .venv/bin/pio),.venv/bin/pio,pio)
+DRAFTS ?= build/sim/Writer
 
 test:
 	cmake -S . -B $(BUILD) $(CMAKE_ARGS)
@@ -10,6 +11,14 @@ test:
 
 sanitize:
 	$(MAKE) test BUILD=build/sanitize CMAKE_ARGS=-DWRITER_SANITIZE=ON
+
+simulator:
+	cmake -S . -B build/sim -DWRITER_SIMULATOR=ON
+	cmake --build build/sim --parallel --target pocket-writer-sim simulator_tests
+	ctest --test-dir build/sim -R '^simulator$$' --output-on-failure
+
+sim: simulator
+	build/sim/pocket-writer-sim --root "$(DRAFTS)"
 
 firmware:
 	$(PIO) run -e x4
