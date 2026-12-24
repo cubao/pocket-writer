@@ -24,7 +24,7 @@ def exercise(page, device):
     draft = device.root / name
     draft.write_bytes(original)
     (device.root / "02 渡口笔记.md").write_text("# 渡口\n\n码头上的旅人。", encoding="utf-8")
-    (device.root / "03 'a' & 结束.txt").write_bytes(b"<b>raw text</b>")
+    (device.root / "03 沿岸的灯.txt").write_text("一盏接着一盏，在雾里亮了起来。", encoding="utf-8")
     page.set_default_timeout(5000)
     page.goto(device.url)
     node = lambda selector: page.locator("#" + selector)
@@ -45,6 +45,7 @@ def exercise(page, device):
         node("download").click()
     assert download.value.suggested_filename == name
     assert download.value.path().read_bytes() == original
+    (device.root / "03 'a' & 结束.txt").write_bytes(b"<b>raw text</b>")
 
     def select(action, filename, data):
         with page.expect_file_chooser() as picker:
@@ -52,6 +53,10 @@ def exercise(page, device):
         picker.value.set_files({"name": filename, "mimeType": "text/plain", "buffer": data})
         expect(node("confirm")).to_be_visible()
 
+    select("replace", "rev.txt", b"cancelled")
+    node("cancel").click()
+    expect(node("confirm")).not_to_be_visible()
+    assert draft.read_bytes() == original
     draft.write_bytes(b"new revision")
     select("replace", "rev.txt", b"local replacement")
     node("send").click()

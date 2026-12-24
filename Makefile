@@ -1,6 +1,6 @@
-.PHONY: test sanitize firmware image-check card-test simulator sim
+.PHONY: test sanitize firmware image-check card-test simulator sim web-test
 BUILD ?= build/host
-PYTHON ?= python3
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 PIO ?= $(if $(wildcard .venv/bin/pio),.venv/bin/pio,pio)
 DRAFTS ?= build/sim/Writer
 
@@ -19,6 +19,11 @@ simulator:
 
 sim: simulator
 	build/sim/pocket-writer-sim --root "$(DRAFTS)"
+
+web-test:
+	cmake -S . -B $(BUILD)
+	cmake --build $(BUILD) --parallel --target pocket-writer
+	WRITER_EXE="$(abspath $(BUILD))/pocket-writer" $(PYTHON) tests/test_web.py
 
 firmware:
 	$(PIO) run -e x4
