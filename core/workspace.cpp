@@ -58,8 +58,9 @@ bool Workspace::report(Error error) {
   return false;
 }
 
-void Workspace::install(szvim::Text text, const std::string& name, std::string version, Format style) {
-  editor_.emplace(std::move(text), english_);
+void Workspace::install(szvim::Text text, const std::string& name, std::string version, Format style,
+                        size_t at) {
+  editor_.emplace(std::move(text), english_, at);
   szvim::Options opts;
   opts.line_numbers = numbers_;
   opts.expand_tab = expand_;
@@ -79,27 +80,29 @@ void Workspace::install(szvim::Text text, const std::string& name, std::string v
 
 void Workspace::stash() {
   if (!editor_) return;
+  resumeCursor_ = editor_->cursor();
   spare_ = std::move(*editor_).takeText();
   spare_.clear();
   editor_.reset();
 }
 
-bool Workspace::open(const std::string& name) {
+bool Workspace::open(const std::string& name, size_t initialCursor) {
   if (!report(docs_.get(name, io_))) return false;
   Format format;
   if (!report(validate(io_.view(), &format))) return false;
   auto version = digest(io_.view());
   if (version.empty()) return report(Error::Io);
+  const size_t at = name == name_ ? cursor() : initialCursor;
   stash();
-  install(unpack(io_.view(), format, std::move(spare_)), name, std::move(version), format);
+  install(unpack(io_.view(), format, std::move(spare_)), name, std::move(version), format, at);
   return true;
 }
 
-void Workspace::start(const std::string& preferred) {
+void Workspace::start(const std::string& preferred, size_t cursor) {
   // Reserve the two document-sized blocks before starting the BLE stack.
   spare_.reserve(szvim::Editor::kMaxText);
   if (!report(io_.allocate(kMaxBytes))) return;
-  if (!preferred.empty() && open(preferred)) return;
+  if (!preferred.empty() && open(preferred, cursor)) return;
   if (!report(docs_.list(files_))) return;
   if (!files_.empty()) {
     open(files_[0].name);
@@ -191,7 +194,10 @@ void Workspace::promptKey(const std::string& key) {
       auto file = files_[index_].name;
       if (report(docs_.trash(file))) {
         lastTrash_ = file;
-        if (name_ == file) name_.clear();
+        if (name_ == file) {
+          name_.clear();
+          resumeCursor_ = 0;
+        }
         notice_ = "已移入回收站，按 u 恢复";
       }
     }
@@ -301,7 +307,7 @@ void Workspace::request(Action action) {
     }
     if (!leaveEditor()) return;
     resumeEditor_ = editor_.has_value();
-    resumeCursor_ = editor_ ? editor_->cursor() : 0;
+    resumeCursor_ = cursor();
     editor_.reset();
     io_ = {};
     szvim::Text().swap(spare_);
@@ -320,12 +326,7 @@ void Workspace::resume() {
   page_ = Page::Files;
   spare_.reserve(szvim::Editor::kMaxText);
   if (!report(io_.allocate(kMaxBytes))) return;
-  if (resumeEditor_ && !name_.empty() && open(name_)) {
-    size_t at = std::min(resumeCursor_, editor_->text().size());
-    if (at && at == editor_->text().size() && editor_->text().back() != '\n') --at;
-    editor_->Sync({}, at, at);
-    return;
-  }
+  if (resumeEditor_ && !name_.empty() && open(name_)) return;
   browse();
 }
 

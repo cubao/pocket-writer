@@ -166,3 +166,38 @@ TEST(workspace, retains_one_text_allocation_between_files) {
   ASSERT_EQ(s.app.editor()->text().size(), 6144u);
   ASSERT_EQ(s.app.editor()->text().data(), storage);
 }
+
+TEST(workspace, remember_unicode_cursor_on_return_and_clean_sleep) {
+  Session s;
+  s.tmp.put("稿.txt", "甲乙丙\n丁戊己\n");
+  s.tmp.put("a.txt", "other");
+  auto& w = s.app;
+  w.start("稿.txt", 5);
+  ASSERT_EQ(w.editor()->cursor(), 5u);
+  s.key("Ctrl+O");
+  ASSERT_EQ(w.cursor(), 5u);
+  s.key("Escape");
+  ASSERT_EQ(w.editor()->cursor(), 5u);
+  s.type("l");
+  w.request(Action::Sleep);
+  ASSERT_EQ(w.takeAction(), Action::Sleep);
+  ASSERT(!w.editor());
+  ASSERT_EQ(w.cursor(), 6u);
+
+  Workspace wake(s.docs);
+  wake.start(w.name(), w.cursor());
+  ASSERT_EQ(wake.editor()->cursor(), 6u);
+  ASSERT_EQ(wake.editor()->mode(), szvim::Mode::Normal);
+  // A shorter file or a newly inserted line break must leave a valid Normal cursor.
+  wake.request(Action::Sync);
+  s.tmp.put("稿.txt", "甲乙丙丁戊己\n后文");
+  wake.resume();
+  ASSERT_EQ(wake.editor()->cursor(), 5u);
+  Workspace shortened(s.docs);
+  shortened.start("a.txt", 65535);
+  ASSERT_EQ(shortened.editor()->cursor(), 4u);
+  Workspace fallback(s.docs);
+  fallback.start("missing.txt", 65535);
+  ASSERT_EQ(fallback.name(), "a.txt");
+  ASSERT_EQ(fallback.cursor(), 0u);
+}

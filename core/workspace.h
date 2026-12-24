@@ -13,7 +13,7 @@ class Workspace {
   explicit Workspace(Documents& docs) : docs_(docs) {}
   Workspace(const Workspace&) = delete;
   Workspace& operator=(const Workspace&) = delete;
-  void start(const std::string& preferred = {});
+  void start(const std::string& preferred = {}, size_t cursor = 0);
   void key(const std::string& key, uint32_t now);
   bool tick(uint32_t now);
   void request(Action action);
@@ -24,6 +24,7 @@ class Workspace {
   bool dirty() const { return editor_ && editor_->revision() != saved_; }
   bool saveFailed() const { return saveFailed_ && dirty(); }
   const std::string& name() const { return name_; }
+  size_t cursor() const { return editor_ ? editor_->cursor() : resumeCursor_; }
   const std::string& notice() const { return notice_; }
   void notify(std::string message) { notice_ = std::move(message); }
   const szvim::Editor* editor() const { return editor_ ? &*editor_ : nullptr; }
@@ -43,7 +44,7 @@ class Workspace {
 
  private:
   bool report(Error error);
-  bool open(const std::string& name);
+  bool open(const std::string& name, size_t initialCursor = 0);
   bool save(const std::string& target = {});
   bool leaveEditor();
   void browse(bool discard = false);
@@ -56,7 +57,7 @@ class Workspace {
   void cycle(bool forward);
   bool setLayout(std::string_view value);
   void stash();
-  void install(szvim::Text text, const std::string& name, std::string version, Format style);
+  void install(szvim::Text text, const std::string& name, std::string version, Format style, size_t at);
 
   Documents& docs_;
   Buffer io_;

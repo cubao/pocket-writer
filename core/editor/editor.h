@@ -51,8 +51,8 @@ class Editor {
   static constexpr size_t kMaxPrompt = 96;
   static constexpr size_t kMaxBlockRows = 32;
   static constexpr size_t kMaxBlockColumn = 256;
-  explicit Editor(Text text = {}, bool english = false)
-      : text_(std::move(text)), english_(english) {}
+  explicit Editor(Text text = {}, bool english = false, size_t cursor = 0)
+      : text_(std::move(text)), english_(english) { pos_ = Clamp(cursor); }
   void Configure(Options options);
   void Key(const std::string& key, Engine& engine);
   void Paste(View text);

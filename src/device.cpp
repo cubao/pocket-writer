@@ -3,9 +3,9 @@
 #include "keyboard.h"
 
 namespace writer {
-void Device::begin(const std::string& last, std::string_view scheme, std::string_view layout) {
+void Device::begin(const std::string& last, std::string_view scheme, std::string_view layout, size_t cursor) {
   app_.configure(scheme, layout);
-  app_.start(last);
+  app_.start(last, cursor);
   if (!keyboard_.begin()) app_.notify("蓝牙启动失败，可从菜单重试");
 }
 

@@ -22,8 +22,9 @@ SdFiles files;
 Documents docs(files);
 Device device(docs);
 bool mounted = false, displayReady = false;
-bool ignorePower = true, slept = false;
+bool ignorePower = true, slept = false, wasConnected = false;
 std::string lastFile, lastScheme, lastLayout;
+uint16_t lastCursor = 0;
 Device::Mode lastMode = Device::Mode::Writing;
 uint32_t checked = 0;
 
@@ -33,14 +34,22 @@ void memory(const char* event) {
                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
 }
 
-void remember() {
+void remember(bool sleeping = false) {
   const auto& app = device.app();
-  if (lastFile == app.name() && lastScheme == app.scheme() && lastLayout == app.layout()) return;
+  // Keep cursor writes off the typing path. Changing files clears the old
+  // bookmark, and a clean sleep saves the actual Unicode scalar position.
+  const uint16_t cursor = sleeping ? app.cursor() : (app.name() == lastFile ? lastCursor : 0);
+  if (lastFile == app.name() && lastScheme == app.scheme() && lastLayout == app.layout() &&
+      cursor == lastCursor)
+    return;
   Preferences prefs;
   if (!prefs.begin("pocket-writer", false)) return;
   auto store = [&](const char* key, std::string& old, const std::string& value) {
-    if (old != value && prefs.putString(key, value.c_str())) old = value;
+    if (old == value) return;
+    if (value.empty() ? (!prefs.isKey(key) || prefs.remove(key)) : prefs.putString(key, value.c_str()))
+      old = value;
   };
+  if (cursor != lastCursor && prefs.putUShort("cursor", cursor)) lastCursor = cursor;
   store("last", lastFile, app.name());
   store("ime", lastScheme, app.scheme());
   store("layout", lastLayout, app.layout());
@@ -61,11 +70,12 @@ void mount() {
   Preferences prefs;
   if (prefs.begin("pocket-writer", false)) {
     lastFile = prefs.getString("last", "").c_str();
+    lastCursor = prefs.getUShort("cursor", 0);
     lastScheme = prefs.getString("ime", "full").c_str();
     lastLayout = prefs.getString("layout", "qwerty").c_str();
     prefs.end();
   }
-  device.begin(lastFile, lastScheme, lastLayout);
+  device.begin(lastFile, lastScheme, lastLayout, lastCursor);
   memory("writing");
 }
 
@@ -76,7 +86,7 @@ void sleepDevice() {
     return;
   }
   if (mounted) {
-    remember();
+    remember(true);
     auto screen = panel::acquire();
     device.paint(screen);
     panel::present(true);
@@ -154,6 +164,10 @@ void loop() {
     return;
   }
   device.tick(now);
+  if (wasConnected != device.connected()) {
+    wasConnected = device.connected();
+    memory(wasConnected ? "linked" : "unlinked");
+  }
   if (device.mode() == Device::Mode::Sleep) {
     sleepDevice();
     return;
