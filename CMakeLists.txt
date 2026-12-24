@@ -10,7 +10,7 @@ if(WRITER_SANITIZE)
 endif()
 
 add_library(writer STATIC
-  core/keyboard.cpp
+  core/keyboard.cpp core/sync_server.cpp
   lib/BleKeyboardHost/src/HidKeymap.cpp lib/BleKeyboardHost/src/KeyboardReports.cpp
   core/assets.S core/storage.cpp core/workspace.cpp core/layout.cpp core/screen.cpp
   core/editor/command.cpp core/editor/editor.cpp core/editor/engine.cpp
@@ -39,3 +39,7 @@ add_test(NAME writer COMMAND writer_tests)
 
 add_executable(pocket-writer host/main.cpp)
 target_link_libraries(pocket-writer PRIVATE host_files)
+
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+add_test(NAME api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_api.py")
+set_tests_properties(api PROPERTIES ENVIRONMENT "WRITER_EXE=$<TARGET_FILE:pocket-writer>" TIMEOUT 45)

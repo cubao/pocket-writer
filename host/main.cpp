@@ -1,14 +1,45 @@
 #include <array>
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <stdexcept>
+#include <thread>
 
 #include "host_files.h"
 #include "screen.h"
+#include "sync_server.h"
 
 namespace {
 using namespace writer;
+
+uint32_t milliseconds() {
+  using namespace std::chrono;
+  return duration_cast<std::chrono::milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+int serve(Documents& docs, const std::string& value) {
+  size_t end;
+  unsigned long port = std::stoul(value, &end);
+  if (end != value.size() || port > 65535) throw std::runtime_error("Expected port 0 to 65535");
+  const char* env = std::getenv("WRITER_TOKEN");
+  std::string token = env ? env : "";
+  bool generate = token.empty();
+  if (generate) {
+    std::random_device random;
+    for (int i = 0; i < 12; ++i) token += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[random() % 32];
+  }
+  SyncServer server(docs);
+  if (!server.start(port, token, milliseconds())) throw std::runtime_error("Cannot start local server");
+  std::cout << "http://127.0.0.1:" << server.port() << std::endl;
+  if (generate) std::cout << "WRITER_TOKEN=" << token << std::endl;
+  for (;;) {
+    server.poll(milliseconds());
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
 
 void replay(Workspace& app, std::string_view keys) {
   uint32_t now = 0;
@@ -46,12 +77,14 @@ void writeFrame(const Workspace& app, const std::string& path) {
 }  // namespace
 
 int main(int argc, char** argv) try {
-  std::string root, name, keys, frame;
+  std::string root, name, keys, frame, port;
   for (int i = 1; i < argc; ++i) {
     std::string arg(argv[i]);
     if (i + 1 == argc) throw std::runtime_error("Missing value for " + arg);
     if (arg == "--root")
       root = argv[++i];
+    else if (arg == "--serve")
+      port = argv[++i];
     else if (arg == "--open")
       name = argv[++i];
     else if (arg == "--keys")
@@ -64,6 +97,11 @@ int main(int argc, char** argv) try {
   if (root.empty()) throw std::runtime_error("Specify --root <draft directory>");
   writer::HostFiles files(root);
   writer::Documents docs(files);
+  if (!port.empty()) {
+    if (!keys.empty() || !name.empty() || !frame.empty())
+      throw std::runtime_error("Separate serve and key replay");
+    return serve(docs, port);
+  }
   writer::Workspace app(docs);
   app.start(name);
   if (!name.empty() && name != app.name()) throw std::runtime_error("Cannot open " + name);
