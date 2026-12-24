@@ -178,3 +178,25 @@ TEST(storage, streamed_boundary_and_corrupt_readback) {
   ASSERT_EQ(encoded.data.get(), reserved);
   ASSERT_EQ(encoded.view(), "short");
 }
+
+TEST(storage, file_moves_preserve_source_and_reuse_the_workspace_buffer) {
+  test::Fixture f;
+  Buffer scratch;
+  ASSERT_EQ(scratch.allocate(kMaxBytes), Error::Ok);
+  auto* reserved = scratch.data.get();
+  const std::string body = "\xef\xbb\xbf第一行\r\n第二行\r\n";
+  f.tmp.put("original.txt", body);
+  f.files.truncate = true;
+  ASSERT_EQ(f.docs.rename("original.txt", "copy.md", &scratch), Error::Io);
+  ASSERT_EQ(f.tmp.get("original.txt"), body);
+  ASSERT(!f.files.exists("copy.md"));
+  ASSERT_EQ(f.docs.trash("original.txt", &scratch), Error::Io);
+  ASSERT_EQ(f.tmp.get("original.txt"), body);
+  ASSERT(!f.files.exists("original.txt.pw-trash"));
+  f.files.truncate = false;
+  ASSERT_EQ(f.docs.trash("original.txt", &scratch), Error::Ok);
+  ASSERT_EQ(f.docs.restore("original.txt", &scratch), Error::Ok);
+  ASSERT_EQ(f.docs.rename("original.txt", "copy.md", &scratch), Error::Ok);
+  ASSERT_EQ(f.tmp.get("copy.md"), body);
+  ASSERT(scratch.data.get() == reserved);
+}

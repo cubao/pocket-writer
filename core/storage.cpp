@@ -214,7 +214,6 @@ Error Buffer::allocate(uint64_t length) {
 Error Documents::recover(const std::string& name) {
   const auto old = name + std::string(kBackup);
   const auto stage = name + std::string(kStage);
-  const auto added = name + std::string(kCreate);
   if (files_.exists(old)) {
     if (files_.exists(name)) {
       // Leave the backup available for manual recovery on any read failure.
@@ -234,6 +233,11 @@ Error Documents::recover(const std::string& name) {
   if (files_.exists(stage)) {
     if (files_.exists(name) ? !files_.discard(stage, name) : !files_.remove(stage)) return Error::Io;
   }
+  return recoverCreation(name);
+}
+
+Error Documents::recoverCreation(const std::string& name) {
+  const auto added = name + std::string(kCreate);
   if (files_.exists(added)) {
     if (!files_.exists(name)) return files_.remove(added) ? Error::Ok : Error::Io;
     // Creation has no original. A destination can only have appeared
@@ -241,8 +245,7 @@ Error Documents::recover(const std::string& name) {
     Buffer current;
     if (files_.read(name, current) != Error::Ok) return Error::Io;
     if (!current.size) {
-      if (files_.read(added, current) != Error::Ok || validate(current.view()) != Error::Ok)
-        return Error::Io;
+      if (files_.read(added, current) != Error::Ok || validate(current.view()) != Error::Ok) return Error::Io;
       if (!files_.remove(name) || !files_.move(added, name)) return Error::Io;
     } else if (!files_.discard(added, name)) {
       return Error::Io;
@@ -257,9 +260,12 @@ Error Documents::list(std::vector<FileInfo>& out) {
   bool full = false;
   // Never mutate a FAT directory under an open iterator.
   if (!files_.visit([&](std::string_view name, uint64_t) {
-        if (ends(name, kBackup) || ends(name, kStage) || ends(name, kCreate)) {
+        const bool added = ends(name, kCreate);
+        if (ends(name, kBackup) || ends(name, kStage) || added) {
           name.remove_suffix(kBackup.size());
-          if (validName(name)) {
+          auto title = name;
+          if (added && ends(title, kTrash)) title.remove_suffix(std::char_traits<char>::length(kTrash));
+          if (validName(title)) {
             if (pending.size() >= 2 * kMaxFiles) {
               full = true;
               return false;
@@ -271,8 +277,10 @@ Error Documents::list(std::vector<FileInfo>& out) {
       }))
     return Error::Io;
   if (full) return Error::Full;
-  for (const auto& name : pending)
-    if (auto error = recover(name); error != Error::Ok) return error;
+  for (const auto& name : pending) {
+    const auto error = ends(name, kTrash) ? recoverCreation(name) : recover(name);
+    if (error != Error::Ok) return error;
+  }
   if (!files_.visit([&](std::string_view name, uint64_t size) {
         if (!validName(name)) return true;
         if (out.size() >= kMaxFiles) {
@@ -329,7 +337,11 @@ Error Documents::put(const std::string& name, std::string_view bytes, std::strin
     if (digest(bytes) == current) return Error::Ok;
   }
 
-  const auto stage = name + std::string(base.empty() ? kCreate : kStage), old = name + std::string(kBackup);
+  return publish(name, bytes, !base.empty());
+}
+
+Error Documents::publish(const std::string& name, std::string_view bytes, bool replace) {
+  const auto stage = name + std::string(replace ? kStage : kCreate), old = name + std::string(kBackup);
   if (!files_.create(stage, bytes)) return Error::Io;
   auto remaining = bytes;
   const auto checked = files_.stream(stage, [&](size_t length, std::string_view chunk) {
@@ -339,36 +351,51 @@ Error Documents::put(const std::string& name, std::string_view bytes, std::strin
   });
   if (checked != Error::Ok) return checked;
   if (!remaining.empty()) return Error::Io;
-  if (!base.empty() && !files_.move(name, old)) return Error::Io;
+  if (replace && !files_.move(name, old)) return Error::Io;
   if (!files_.move(stage, name)) {
-    if (!base.empty()) files_.move(old, name);
+    if (replace) files_.move(old, name);
     return Error::Io;
   }
   // The new file is committed. A failed cleanup is retried on the next access.
-  if (!base.empty()) files_.remove(old);
+  if (replace) files_.remove(old);
   return Error::Ok;
 }
 
-Error Documents::rename(const std::string& name, const std::string& next) {
+Error Documents::relocate(const std::string& from, const std::string& to, Buffer* scratch) {
+  // User-visible names cannot be recognized as rename aliases at boot.
+  // Publish an independent verified copy before releasing the old name.
+  // An interruption may leave two complete drafts, never a shared chain.
+  Buffer local;
+  Buffer& data = scratch ? *scratch : local;
+  if (auto e = files_.read(from, data); e != Error::Ok) return e;
+  if (auto e = validate(data.view()); e != Error::Ok) return e;
+  if (auto e = publish(to, data.view(), false); e != Error::Ok) return e;
+  return files_.remove(from) ? Error::Ok : Error::Io;
+}
+
+Error Documents::rename(const std::string& name, const std::string& next, Buffer* scratch) {
   if (!validName(name) || !validName(next)) return Error::InvalidName;
   if (auto e = recover(name); e != Error::Ok) return e;
   if (!files_.exists(name)) return Error::NotFound;
   if (files_.exists(next)) return Error::Conflict;
   if (auto e = canCreate(next); e != Error::Ok && e != Error::Full) return e;
-  return files_.move(name, next) ? Error::Ok : Error::Io;
+  return relocate(name, next, scratch);
 }
 
-Error Documents::trash(const std::string& name) {
+Error Documents::trash(const std::string& name, Buffer* scratch) {
   if (!validName(name)) return Error::InvalidName;
   if (auto e = recover(name); e != Error::Ok) return e;
   if (!files_.exists(name)) return Error::NotFound;
-  if (files_.exists(name + kTrash)) return Error::Conflict;
-  return files_.move(name, name + kTrash) ? Error::Ok : Error::Io;
+  const auto dest = name + kTrash;
+  if (auto e = recoverCreation(dest); e != Error::Ok) return e;
+  if (files_.exists(dest)) return Error::Conflict;
+  return relocate(name, dest, scratch);
 }
 
-Error Documents::restore(const std::string& name) {
+Error Documents::restore(const std::string& name, Buffer* scratch) {
   if (auto e = canCreate(name); e != Error::Ok) return e;
-  if (!files_.exists(name + kTrash)) return Error::NotFound;
-  return files_.move(name + kTrash, name) ? Error::Ok : Error::Io;
+  const auto src = name + kTrash;
+  if (auto e = recoverCreation(src); e != Error::Ok) return e;
+  return relocate(src, name, scratch);
 }
 }  // namespace writer

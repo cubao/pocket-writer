@@ -31,7 +31,7 @@ bool SdFiles::visit(const Visitor& visitor) {
     char name[255 * 3 + 1]{};
     size_t length = file.getName(name, sizeof(name));
     if (file.getError()) return false;
-    if (!length || length > kMaxName + 9) continue;
+    if (!length || length > kMaxName + sizeof(".pw-trash.pw-add") - 1) continue;
     if (!visitor({name, length}, file.fileSize())) return true;
   }
 }
@@ -88,8 +88,7 @@ bool SdFiles::discard(const std::string& extra, const std::string& keep) {
   auto live = SdMan.open(path(keep).c_str());
   auto temp = SdMan.open(path(extra).c_str(), O_RDWR);
   if (!live || !temp || !live.isFile() || !temp.isFile()) return false;
-  if (live.firstCluster() && live.firstCluster() == temp.firstCluster())
-    return temp.removeRenameAlias(live);
+  if (live.firstCluster() && live.firstCluster() == temp.firstCluster()) return temp.removeRenameAlias(live);
   return temp.remove();
 }
 }  // namespace writer

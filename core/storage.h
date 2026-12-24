@@ -71,13 +71,16 @@ class Documents {
   Error get(const std::string& name, Buffer& out);
   // A blank base means create-only. Replacements require the original byte digest.
   Error put(const std::string& name, std::string_view bytes, std::string_view base);
-  Error rename(const std::string& name, const std::string& next);
-  Error trash(const std::string& name);
-  Error restore(const std::string& name);
+  Error rename(const std::string& name, const std::string& next, Buffer* scratch = nullptr);
+  Error trash(const std::string& name, Buffer* scratch = nullptr);
+  Error restore(const std::string& name, Buffer* scratch = nullptr);
 
  private:
   Files& files_;
   Error recover(const std::string& name);
+  Error recoverCreation(const std::string& name);
+  Error publish(const std::string& name, std::string_view bytes, bool replace);
+  Error relocate(const std::string& from, const std::string& to, Buffer* scratch);
   Error canCreate(const std::string& name);
 };
 }  // namespace writer

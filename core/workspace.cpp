@@ -192,7 +192,7 @@ void Workspace::promptKey(const std::string& key) {
   if (page_ == Page::Trash) {
     if (key == "y" || key == "Y") {
       auto file = files_[index_].name;
-      if (report(docs_.trash(file))) {
+      if (report(docs_.trash(file, &io_))) {
         lastTrash_ = file;
         if (name_ == file) {
           name_.clear();
@@ -228,7 +228,7 @@ void Workspace::promptKey(const std::string& key) {
     return;
   }
   auto original = files_[index_].name;
-  if (!report(docs_.rename(original, target))) return;
+  if (!report(docs_.rename(original, target, &io_))) return;
   if (name_ == original) name_ = target;
   prompt_.reset();
   page_ = Page::Files;
@@ -241,7 +241,7 @@ void Workspace::filesKey(const std::string& key) {
   if (key == "r") return beginPrompt(Page::Rename);
   if (key == "d") return beginPrompt(Page::Trash);
   if (key == "u" && !lastTrash_.empty()) {
-    if (report(docs_.restore(lastTrash_))) {
+    if (report(docs_.restore(lastTrash_, &io_))) {
       browse();
       select(lastTrash_);
       lastTrash_.clear();
@@ -363,7 +363,7 @@ void Workspace::command(std::string cmd) {
   } else if (cmd == ":next" || cmd == ":prev") {
     cycle(cmd == ":next");
   } else if (op == ":restore") {
-    if (report(docs_.restore(filename(arg)))) notice_ = "文稿已恢复";
+    if (report(docs_.restore(filename(arg), &io_))) notice_ = "文稿已恢复";
   } else if (op == ":ime") {
     if (arg.empty() || engine_.setScheme(arg))
       notice_ = std::string("拼音 ") + scheme();

@@ -216,3 +216,67 @@ TEST(card, cut_points_fat32) {
 TEST(card, cut_points_exfat) {
   exerciseRecovery<ExFatFormatter>(64);
 }
+
+namespace {
+template <class Formatter>
+void exerciseMoves() {
+  const std::string name = std::string(76, 'x') + ".txt";
+  const std::string renamed = "渡船上的笔记.md";
+  const std::string bin = name + ".pw-trash";
+  const std::string body = "原文" + std::string(5100, 'b');
+  size_t cuts = 0;
+  for (int operation : {0, 1, 2}) {
+    RamCard card;
+    uint8_t sector[512]{};
+    ASSERT(Formatter().format(&card, sector));
+    SdFiles files;
+    Documents docs(files);
+    auto mount = [&](RamCard& image) {
+      SdMan.mounted = SdMan.vol.begin(&image);
+      ASSERT(files.begin());
+    };
+    mount(card);
+    const auto& from = operation == 2 ? bin : name;
+    const auto& to = operation == 0 ? renamed : (operation == 1 ? bin : name);
+    ASSERT(files.create(from, body));
+    std::vector<RamCard> states{card};
+    card.afterWrite = [&]() {
+      states.push_back(card);
+      states.back().afterWrite = {};
+    };
+    const auto result = operation == 0 ? docs.rename(name, renamed)
+                                       : (operation == 1 ? docs.trash(name) : docs.restore(name));
+    ASSERT_EQ(result, Error::Ok);
+    card.afterWrite = {};
+    SdMan.vol.end();
+    cuts += states.size();
+    for (auto& state : states) {
+      mount(state);
+      std::vector<FileInfo> entries;
+      ASSERT_EQ(docs.list(entries), Error::Ok);
+      ASSERT(!files.exists(to + ".pw-add"));
+      ASSERT(files.exists(from) || files.exists(to));
+      if (&state == &states.back()) ASSERT(!files.exists(from) && files.exists(to));
+      // If the cut left both names, removing the old entry and allocating
+      // another file must leave the destination bytes intact.
+      if (files.exists(from) && files.exists(to)) ASSERT(files.remove(from));
+      ASSERT_EQ(docs.put("more.txt", std::string(5600, 'z'), {}), Error::Ok);
+      SdMan.vol.end();
+      mount(state);
+      Buffer data;
+      ASSERT_EQ(files.read(files.exists(to) ? to : from, data), Error::Ok);
+      ASSERT_EQ(data.view(), body);
+      SdMan.vol.end();
+      SdMan.mounted = false;
+    }
+  }
+  std::fprintf(stderr, "%zu rename/trash/restore boundaries recovered\n", cuts);
+}
+}  // namespace
+
+TEST(card, independent_fat32_moves) {
+  exerciseMoves<FatFormatter>();
+}
+TEST(card, independent_exfat_moves) {
+  exerciseMoves<ExFatFormatter>();
+}
