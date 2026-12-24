@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.18)
+project(pocket_writer LANGUAGES CXX ASM)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+option(WRITER_SANITIZE "Run host tests with address and UB checks" OFF)
+if(WRITER_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_library(writer STATIC
+  core/assets.S
+  core/editor/command.cpp core/editor/editor.cpp core/editor/engine.cpp
+  core/editor/input.cpp core/editor/motion.cpp core/editor/punctuation.cpp
+  core/editor/repeat.cpp core/editor/visual.cpp)
+target_include_directories(writer PUBLIC core core/editor)
+target_compile_options(writer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-fno-exceptions>)
+set(assets "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+set_property(SOURCE core/assets.S PROPERTY COMPILE_DEFINITIONS
+  "PINYIN_FILE=\"${assets}/pinyin.bin\"" "FONT_FILE=\"${assets}/font.bin\"")
+set_property(SOURCE core/assets.S PROPERTY OBJECT_DEPENDS "${assets}/pinyin.bin;${assets}/font.bin")
+
+enable_testing()
+add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp)
+target_link_libraries(writer_tests PRIVATE writer)
+add_test(NAME writer COMMAND writer_tests)
