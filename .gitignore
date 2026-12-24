@@ -1,0 +1,13 @@
+.DS_Store
+.venv/
+.pio/
+.cache/
+build/
+__pycache__/
+*.pyc
+*.local.ini
+.vscode/
+.idea/
+compile_commands.json
+/sdcard/
+/drafts/
