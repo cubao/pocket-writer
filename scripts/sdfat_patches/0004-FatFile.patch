@@ -1,0 +1,11 @@
+Subject: Keep the null readDirCache destination unchanged.
+
+--- a/src/FatLib/FatFile.cpp
++++ b/src/FatLib/FatFile.cpp
+@@ -869,5 +869,5 @@
+       }
+     }
+-    dst += n;
++    if (dst) dst += n;
+     m_curPosition += n;
+     toRead -= n;

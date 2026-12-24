@@ -25,3 +25,8 @@ SSD1677 驱动在单缓冲异步刷新结束后重建控制器的黑白和红色
 ## 编辑器
 
 `core/editor/`（除设备版 `engine.*` 外）改编自手自笔录 `editor/`。保留 GPL-3.0。移除 WASM 入口，使用无异常 UTF-8 校验和确定的列宽。预编辑保留原来的分流和选词动作，词表查找采用设备版定长表、单词分数与分段惩罚，最近选词只在内存中保留。主机回归测试中的 `editor_test.cpp`、`test_framework.h`、`test_main.cpp` 改编自其 `tests/`，跳过浏览器桥接，候选断言使用实际词表。
+
+## 构建依赖
+
+- [SdFat 2.3.1](https://github.com/greiman/SdFat) 使用 [MIT 许可](licenses/SdFat-MIT.md)。`scripts/patch_sdfat.py` 和补丁 1–3 取自上述 CrossMux 版本，保留失败读失效、独立 FAT 缓存和先刷 FAT 再刷数据的改动。补丁 4–7 修正目录缓存读的空指针运算、exFAT 文件名与目录校验的中间值溢出、未对齐字段访问和小端 64 位读取。脚本只处理本项目 `.pio/libdeps` 下校验匹配的副本。
+- [NimBLE-Arduino 2.5.1](https://github.com/h2zero/NimBLE-Arduino) 保留 [Apache-2.0 许可](licenses/NimBLE-Arduino-Apache-2.0.txt) 和 [上游署名](licenses/NimBLE-Arduino-NOTICE)。Arduino 框架和 ESP-IDF 由 PlatformIO 平台提供，详见各依赖随附的许可。
