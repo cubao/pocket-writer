@@ -2,6 +2,8 @@
 
 #include <SDCardManager.h>
 
+#include "x4_panel.h"
+
 namespace writer {
 namespace {
 constexpr char root[] = "/Writer";
@@ -12,10 +14,12 @@ std::string path(const std::string& name) {
 }  // namespace
 
 bool SdFiles::begin() {
+  panel::finish();
   return SdMan.begin() && SdMan.ensureDirectoryExists(root);
 }
 
 bool SdFiles::visit(const Visitor& visitor) {
+  panel::finish();
   auto dir = SdMan.open(root);
   if (!dir || !dir.isDir()) return false;
   for (;;) {
@@ -32,10 +36,12 @@ bool SdFiles::visit(const Visitor& visitor) {
 }
 
 bool SdFiles::exists(const std::string& name) {
+  panel::finish();
   return SdMan.exists(path(name).c_str());
 }
 
 Error SdFiles::read(const std::string& name, Buffer& bytes) {
+  panel::finish();
   auto file = SdMan.open(path(name).c_str());
   if (!file) return exists(name) ? Error::Io : Error::NotFound;
   if (!file.isFile()) return Error::Io;
@@ -50,6 +56,7 @@ Error SdFiles::read(const std::string& name, Buffer& bytes) {
 }
 
 bool SdFiles::create(const std::string& name, std::string_view bytes) {
+  panel::finish();
   auto file = SdMan.open(path(name).c_str(), O_WRONLY | O_CREAT | O_EXCL);
   if (!file) return false;
   while (!bytes.empty()) {
@@ -61,12 +68,14 @@ bool SdFiles::create(const std::string& name, std::string_view bytes) {
 }
 
 bool SdFiles::move(const std::string& from, const std::string& to) {
+  panel::finish();
   if (exists(to)) return false;
   auto file = SdMan.open(path(from).c_str());
   return file && file.isFile() && file.rename(path(to).c_str());
 }
 
 bool SdFiles::remove(const std::string& name) {
+  panel::finish();
   return SdMan.remove(path(name).c_str());
 }
 }  // namespace writer

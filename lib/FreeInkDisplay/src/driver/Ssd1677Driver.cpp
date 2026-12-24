@@ -837,7 +837,8 @@ void Ssd1677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* p
     prev = _piccoOld;
   }
   _piccoGrayPending = false;
-  _pendingFrameSync = _cfg.blackPulseClean && async;
+  // Pocket Writer keeps the single buffer intact until displayFinish().
+  _pendingFrameSync = async && (_cfg.blackPulseClean || prev == nullptr);
   if (_needsGrayClear) {
     if (mode == RefreshMode::Fast) mode = _cfg.halfSeqOverride ? RefreshMode::Half : RefreshMode::Full;
     _needsGrayClear = false;

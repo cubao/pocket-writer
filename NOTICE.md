@@ -13,6 +13,7 @@
 `lib/` 中的硬件库来自 CrossMux 固定的 [FreeInk SDK](https://github.com/0x1abin/freeink-sdk)
 `c77ef90da4ffaa5e5ce35a238e572cc023260d5e`。驱动按 `scripts/import_freeink.py` 裁剪。蓝牙主机是在本仓库维护的移植版，保留扫描、连接、配对存储和重连，移除遥控器和翻页器处理。新增键盘报告过滤、短按修饰键、连发、队列溢出提示和随机配对码。重新导入脚本只更新蓝牙库的上游 `HidKeymap.*`。
 保留 [MIT](licenses/FreeInk-LICENSE)、[Open X4 等上游署名](licenses/FreeInk-NOTICE) 和 [附加署名](licenses/FreeInk-NOTICE.md)。
+SSD1677 驱动在单缓冲异步刷新结束后重建控制器的黑白和红色平面基线，变更由导入脚本重复应用。
 分区表和 NimBLE 宏来自 CrossMux。使用其 C3 主机配置，采用 Arduino 预编译核心，未混入自定义核心的控制器链接脚本。
 
 ## 嵌入式资源

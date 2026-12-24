@@ -45,6 +45,16 @@ def main(sdk):
             for src in sources:
                 copy(src, ROOT / "lib" / base.name / src.relative_to(base))
 
+    # The writer updates the screen with triggerDisplay() and retains its only
+    # framebuffer through displayFinish(). Seed both SSD1677 planes at finish.
+    driver = ROOT / "lib/FreeInkDisplay/src/driver/Ssd1677Driver.cpp"
+    source = driver.read_text()
+    stock = "_pendingFrameSync = _cfg.blackPulseClean && async;"
+    if source.count(stock) != 1:
+        sys.exit("Unexpected SSD1677 baseline logic")
+    driver.write_text(source.replace(stock, """// Pocket Writer keeps the single buffer intact until displayFinish().
+  _pendingFrameSync = async && (_cfg.blackPulseClean || prev == nullptr);"""))
+
 
 if __name__ == "__main__":
     main(Path(sys.argv[1]))
