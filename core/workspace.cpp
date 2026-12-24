@@ -1,0 +1,403 @@
+#include "workspace.h"
+
+#include <algorithm>
+#include <iterator>
+
+namespace writer {
+namespace {
+struct Layout {
+  const char* name;
+  const char* chars;
+};
+constexpr Layout layouts[] = {
+#include "../assets/layouts.inc"
+};
+
+std::string filename(std::string value) {
+  if (!value.empty() && value.find('.') == std::string::npos) value += ".txt";
+  return value;
+}
+
+bool up(const std::string& key) {
+  return key == "ArrowUp" || key == "k";
+}
+bool down(const std::string& key) {
+  return key == "ArrowDown" || key == "j";
+}
+}  // namespace
+
+const char* Workspace::layout() const {
+  return layouts[layout_].name;
+}
+
+bool Workspace::setLayout(std::string_view value) {
+  if (value == "dvorak-mod") value = "dvorak4tzx";
+  for (size_t i = 0; i < std::size(layouts); ++i) {
+    if (value != layouts[i].name) continue;
+    layout_ = i;
+    return true;
+  }
+  return false;
+}
+
+std::string Workspace::remap(char ascii) const {
+  if (ascii < 32 || ascii > 126) return {};
+  return std::string(1, layouts[layout_].chars[ascii - 32]);
+}
+
+void Workspace::configure(std::string_view scheme, std::string_view layout) {
+  engine_.setScheme(scheme);
+  setLayout(layout);
+}
+
+bool Workspace::report(Error error) {
+  if (error == Error::Ok) return true;
+  notice_ = explain(error);
+  return false;
+}
+
+void Workspace::install(szvim::Text text, const std::string& name, std::string version, Format style) {
+  editor_.emplace(std::move(text), english_);
+  szvim::Options opts;
+  opts.line_numbers = numbers_;
+  opts.expand_tab = expand_;
+  editor_->Configure(std::move(opts));
+  // Never replace the editor while its Key() frame is active.
+  editor_->SetFileCommandHandler([this](szvim::View cmd) { pending_ = szvim::Encode(cmd); });
+  editor_->SetTabHandler([this](bool next) { pending_ = next ? ":next" : ":prev"; });
+  name_ = name;
+  version_ = std::move(version);
+  style_ = style;
+  saved_ = 0;
+  saveFailed_ = false;
+  page_ = Page::Editor;
+  std::vector<FileInfo>().swap(files_);
+  notice_.clear();
+}
+
+bool Workspace::open(const std::string& name) {
+  Buffer bytes;
+  if (!report(docs_.get(name, bytes))) return false;
+  Format format;
+  if (!report(validate(bytes.view(), &format))) return false;
+  auto version = digest(bytes.view());
+  if (version.empty()) return report(Error::Io);
+  editor_.reset();
+  install(unpack(bytes.view(), format), name, std::move(version), format);
+  return true;
+}
+
+void Workspace::start(const std::string& preferred) {
+  if (!preferred.empty() && open(preferred)) return;
+  if (!report(docs_.list(files_))) return;
+  if (!files_.empty()) {
+    open(files_[0].name);
+    return;
+  }
+  if (report(docs_.put("draft.txt", "", {}))) open("draft.txt");
+}
+
+bool Workspace::save(const std::string& target) {
+  if (!editor_) return false;
+  bool copy = !target.empty() && target != name_;
+  if (!copy && !dirty()) return true;
+  const auto& dest = copy ? target : name_;
+  const auto bytes = pack(editor_->text(), style_);
+  auto version = digest(bytes);
+  if (version.empty() || !report(docs_.put(dest, bytes, copy ? std::string_view() : version_))) {
+    if (version.empty()) report(Error::Io);
+    saveFailed_ = true;
+    return false;
+  }
+  saved_ = editor_->revision();
+  if (copy) name_ = dest;
+  version_ = std::move(version);
+  saveFailed_ = false;
+  return true;
+}
+
+bool Workspace::leaveEditor() {
+  if (!editor_) return true;
+  if (!editor_->composition().raw.empty()) {
+    notice_ = "请先选词或按 Esc 取消拼音";
+    return false;
+  }
+  if (!save()) return false;
+  english_ = editor_->english();
+  numbers_ = editor_->options().line_numbers;
+  expand_ = editor_->options().expand_tab;
+  return true;
+}
+
+void Workspace::select(const std::string& name) {
+  index_ = 0;
+  for (size_t i = 0; i < files_.size(); ++i)
+    if (files_[i].name == name) index_ = i;
+}
+
+void Workspace::browse(bool discard) {
+  if (!discard && !leaveEditor()) return;
+  if (!report(docs_.list(files_))) {
+    files_.clear();
+    index_ = 0;
+    return;
+  }
+  editor_.reset();
+  prompt_.reset();
+  page_ = Page::Files;
+  select(name_);
+}
+
+void Workspace::cycle(bool forward) {
+  if (!leaveEditor()) return;
+  if (!report(docs_.list(files_)) || files_.empty()) return;
+  select(name_);
+  const auto size = files_.size();
+  const auto next = (index_ + (forward ? 1 : size - 1)) % size;
+  open(files_[next].name);
+}
+
+void Workspace::beginPrompt(Page mode) {
+  if (mode != Page::New && index_ >= files_.size()) return;
+  if (mode != Page::Trash) {
+    szvim::Text initial = mode == Page::Rename ? szvim::Decode(files_[index_].name) : szvim::Text();
+    prompt_.emplace(std::move(initial), true);
+    szvim::Options options;
+    options.vim = false;
+    prompt_->Configure(std::move(options));
+    prompt_->Key("End", engine_);
+  }
+  page_ = mode;
+}
+
+void Workspace::promptKey(const std::string& key) {
+  if (page_ == Page::Trash) {
+    if (key == "y" || key == "Y") {
+      auto file = files_[index_].name;
+      if (report(docs_.trash(file))) {
+        lastTrash_ = file;
+        if (name_ == file) name_.clear();
+        notice_ = "已移入回收站，按 u 恢复";
+      }
+    }
+    page_ = Page::Files;
+    browse();
+    return;
+  }
+  if (key == "Escape" && prompt_->composition().raw.empty()) {
+    prompt_.reset();
+    page_ = Page::Files;
+    return;
+  }
+  if (key != "Enter" || !prompt_->composition().raw.empty()) {
+    if (prompt_->text().size() >= kMaxName && key != "Backspace" && key != "Delete" && key != "ArrowLeft" &&
+        key != "ArrowRight" && key != "Escape" && key != "Home" && key != "End") {
+      report(Error::InvalidName);
+      return;
+    }
+    prompt_->Key(key, engine_);
+    return;
+  }
+  auto target = filename(szvim::Encode(prompt_->text()));
+  if (page_ == Page::New) {
+    if (!report(docs_.put(target, "", {}))) return;
+    prompt_.reset();
+    page_ = Page::Files;
+    open(target);
+    return;
+  }
+  auto original = files_[index_].name;
+  if (!report(docs_.rename(original, target))) return;
+  if (name_ == original) name_ = target;
+  prompt_.reset();
+  page_ = Page::Files;
+  browse();
+  select(target);
+}
+
+void Workspace::filesKey(const std::string& key) {
+  if (key == "n") return beginPrompt(Page::New);
+  if (key == "r") return beginPrompt(Page::Rename);
+  if (key == "d") return beginPrompt(Page::Trash);
+  if (key == "u" && !lastTrash_.empty()) {
+    if (report(docs_.restore(lastTrash_))) {
+      browse();
+      select(lastTrash_);
+      lastTrash_.clear();
+    }
+    return;
+  }
+  if (key == "Escape" && !name_.empty()) {
+    open(name_);
+    return;
+  }
+  if (files_.empty()) {
+    if (key == "Enter") beginPrompt(Page::New);
+    return;
+  }
+  if (up(key) && index_) --index_;
+  if (down(key) && index_ + 1 < files_.size()) ++index_;
+  if (key == "Home" || key == "g") index_ = 0;
+  if (key == "End" || key == "G") index_ = files_.size() - 1;
+  if (key == "PageUp") index_ -= std::min<size_t>(index_, 10);
+  if (key == "PageDown") index_ = std::min(files_.size() - 1, index_ + 10);
+  if (key == "Enter") open(files_[index_].name);
+}
+
+void Workspace::menuKey(const std::string& key) {
+  if (up(key) && menu_) --menu_;
+  if (down(key) && menu_ + 1 < std::size(kMenu)) ++menu_;
+  if (key == "Escape" || key == "F1") page_ = previous_;
+  if (key != "Enter") return;
+  page_ = previous_;
+  switch (menu_) {
+    case 1:
+      if (save()) notice_ = "已保存";
+      break;
+    case 2:
+      browse();
+      break;
+    case 3:
+      browse();
+      if (page_ == Page::Files) beginPrompt(Page::New);
+      break;
+    case 4:
+      request(Action::Keyboard);
+      break;
+    case 5:
+      request(Action::Sync);
+      break;
+    case 6:
+      request(Action::Refresh);
+      break;
+    case 7:
+      request(Action::Sleep);
+      break;
+  }
+}
+
+void Workspace::request(Action action) {
+  if (page_ == Page::Suspended) return;
+  if (page_ == Page::Menu) page_ = previous_;
+  if (action == Action::Sleep || action == Action::Sync) {
+    if (prompt_ || page_ == Page::Trash) {
+      notice_ = "请先完成文件操作";
+      return;
+    }
+    if (!leaveEditor()) return;
+    resumeEditor_ = editor_.has_value();
+    resumeCursor_ = editor_ ? editor_->cursor() : 0;
+    editor_.reset();
+    std::vector<FileInfo>().swap(files_);
+    page_ = Page::Suspended;
+  }
+  action_ = action;
+}
+
+Action Workspace::takeAction() {
+  return std::exchange(action_, Action::None);
+}
+
+void Workspace::resume() {
+  if (page_ != Page::Suspended) return;
+  page_ = Page::Files;
+  if (resumeEditor_ && !name_.empty() && open(name_)) {
+    size_t at = std::min(resumeCursor_, editor_->text().size());
+    if (at && at == editor_->text().size() && editor_->text().back() != '\n') --at;
+    editor_->Sync({}, at, at);
+    return;
+  }
+  browse();
+}
+
+void Workspace::command(std::string cmd) {
+  const auto split = cmd.find_first_of(" \t");
+  const auto op = cmd.substr(0, split);
+  auto arg = std::string();
+  if (split != std::string::npos) {
+    const auto start = cmd.find_first_not_of(" \t", split);
+    if (start != std::string::npos) arg = cmd.substr(start);
+  }
+  if (op == ":w" || op == ":wq" || op == ":x") {
+    if (!save(filename(arg))) return;
+    notice_ = "已保存";
+    if (op != ":w") browse();
+  } else if (cmd == ":q!" || cmd == ":q") {
+    if (dirty() && cmd == ":q") {
+      notice_ = "有未保存的修改，请用 :wq 或 :q!";
+      return;
+    }
+    browse(cmd == ":q!");
+  } else if (op == ":e" || op == ":edit" || op == ":new") {
+    if (arg.empty()) {
+      browse();
+      if (op == ":new" && page_ == Page::Files) beginPrompt(Page::New);
+      return;
+    }
+    if (!leaveEditor()) return;
+    auto next = filename(arg);
+    if (op == ":new" && !report(docs_.put(next, "", {}))) return;
+    open(next);
+  } else if (cmd == ":Te" || cmd == ":Le" || cmd == ":files") {
+    browse();
+  } else if (cmd == ":next" || cmd == ":prev") {
+    cycle(cmd == ":next");
+  } else if (op == ":restore") {
+    if (report(docs_.restore(filename(arg)))) notice_ = "文稿已恢复";
+  } else if (op == ":ime") {
+    if (arg.empty() || engine_.setScheme(arg))
+      notice_ = std::string("拼音 ") + scheme();
+    else
+      notice_ = "未知拼音方案";
+  } else if (op == ":layout") {
+    if (arg.empty() || setLayout(arg))
+      notice_ = std::string("键位 ") + layout();
+    else
+      notice_ = "未知键盘布局";
+  } else if (cmd == ":sync")
+    request(Action::Sync);
+  else if (cmd == ":ble")
+    request(Action::Keyboard);
+  else if (cmd == ":sleep")
+    request(Action::Sleep);
+  else if (cmd == ":refresh")
+    request(Action::Refresh);
+  else
+    notice_ = "可用命令 :w :wq :q :e :new :Te :ime :layout :ble :sync";
+}
+
+void Workspace::key(const std::string& key, uint32_t now) {
+  if (page_ == Page::Suspended || key.empty()) return;
+  notice_.clear();
+  if (page_ == Page::Menu) return menuKey(key);
+  if (page_ == Page::New || page_ == Page::Rename || page_ == Page::Trash) return promptKey(key);
+  if (key == "F1") {
+    previous_ = page_;
+    page_ = Page::Menu;
+    menu_ = 0;
+    return;
+  }
+  if (page_ == Page::Files) return filesKey(key);
+  if (key == "Ctrl+S") {
+    if (save()) notice_ = "已保存";
+    return;
+  }
+  if (key == "Ctrl+O") return browse();
+  const auto revision = editor_->revision();
+  bool wasDirty = dirty();
+  editor_->Key(key, engine_);
+  if (revision != editor_->revision()) {
+    if (!wasDirty || saveFailed_) lastSave_ = now;
+    lastKey_ = now;
+    saveFailed_ = false;
+  }
+  if (!pending_.empty()) command(std::exchange(pending_, {}));
+}
+
+bool Workspace::tick(uint32_t now) {
+  if (!dirty() || saveFailed_ || (now - lastKey_ < kIdleSave && now - lastSave_ < kContinuousSave))
+    return false;
+  save();
+  return true;
+}
+}  // namespace writer
