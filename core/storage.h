@@ -58,6 +58,9 @@ class Files {
   virtual bool create(const std::string& name, std::string_view bytes) = 0;
   virtual bool move(const std::string& from, const std::string& to) = 0;
   virtual bool remove(const std::string& name) = 0;
+  // After an interrupted rename two directory entries may refer to one
+  // allocation. POSIX unlink is reference-counted. FAT needs explicit care.
+  virtual bool discard(const std::string& extra, const std::string&) { return remove(extra); }
 };
 
 // Single owner, serialized by the main loop. No HTTP writers while editing.

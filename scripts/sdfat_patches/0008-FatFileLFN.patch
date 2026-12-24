@@ -1,0 +1,52 @@
+Subject: Retire orphan long names before reuse and unlink before freeing FAT clusters.
+
+--- a/src/FatLib/FatFileLFN.cpp
++++ b/src/FatLib/FatFileLFN.cpp
+@@ -407,4 +407,15 @@
+     }
+   }
++  // Pocket Writer: an interrupted create or unlink may leave long
++  // name entries immediately before a free slot. Do not let them attach
++  // to the short name we are about to install there.
++  for (uint16_t i = freeIndex; i; --i) {
++    dir = dirFile->cacheDir(i - 1);
++    if (!dir) goto fail;
++    if (dir->name[0] == FAT_NAME_DELETED || dir->name[0] == FAT_NAME_FREE ||
++        !isFatLongName(dir)) break;
++    dir->name[0] = FAT_NAME_DELETED;
++    vol->cacheDirty();
++  }
+   lfnOrd = freeNeed - 1;
+   curIndex = freeIndex + lfnOrd;
+@@ -513,11 +524,12 @@
+   DirLfn_t* ldir;
+ 
++  // Pocket Writer: persist the unlink before releasing the chain.
++  // Do not let torn cleanup leave a visible entry pointing at free space.
++  const auto releaseChain = [this]() {
++    return !m_firstCluster ||
++           (m_vol->freeChain(m_firstCluster) && m_vol->cacheSync());
++  };
+   // Cant' remove not open for write.
+   if (!isWritable()) {
+-    DBG_FAIL_MACRO;
+-    goto fail;
+-  }
+-  // Free any clusters.
+-  if (m_firstCluster && !m_vol->freeChain(m_firstCluster)) {
+     DBG_FAIL_MACRO;
+     goto fail;
+@@ -545,5 +557,5 @@
+   if (!isLFN()) {
+     // Done, no LFN entries.
+-    return true;
++    return releaseChain();
+   }
+   if (!dirFile.openCluster(this)) {
+@@ -570,5 +582,5 @@
+         goto fail;
+       }
+-      return true;
++      return releaseChain();
+     }
+   }

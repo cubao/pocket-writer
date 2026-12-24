@@ -28,5 +28,5 @@ SSD1677 驱动在单缓冲异步刷新结束后重建控制器的黑白和红色
 
 ## 构建依赖
 
-- [SdFat 2.3.1](https://github.com/greiman/SdFat) 使用 [MIT 许可](licenses/SdFat-MIT.md)。`scripts/patch_sdfat.py` 和补丁 1–3 取自上述 CrossMux 版本，保留失败读失效、独立 FAT 缓存和先刷 FAT 再刷数据的改动。补丁 4–7 修正目录缓存读的空指针运算、exFAT 文件名与目录校验的中间值溢出、未对齐字段访问和小端 64 位读取。脚本只处理本项目 `.pio/libdeps` 下校验匹配的副本。
+- [SdFat 2.3.1](https://github.com/greiman/SdFat) 使用 [MIT 许可](licenses/SdFat-MIT.md)。`scripts/patch_sdfat.py` 和补丁 1–3 取自上述 CrossMux 版本，保留失败读失效、独立 FAT 缓存和先刷 FAT 再刷数据的改动。补丁 4–7 修正目录缓存读的空指针运算、exFAT 文件名与目录校验的中间值溢出、未对齐字段访问和小端 64 位读取。补丁 6、8–12 调整目录项写入和簇链释放顺序，处理重命名中断留下的重复引用和长文件名。脚本只处理本项目 `.pio/libdeps` 下校验匹配的副本。断电仍可能留下待文件系统检查回收的簇。
 - [NimBLE-Arduino 2.5.1](https://github.com/h2zero/NimBLE-Arduino) 保留 [Apache-2.0 许可](licenses/NimBLE-Arduino-Apache-2.0.txt) 和 [上游署名](licenses/NimBLE-Arduino-NOTICE)。Arduino 框架和 ESP-IDF 由 PlatformIO 平台提供，详见各依赖随附的许可。

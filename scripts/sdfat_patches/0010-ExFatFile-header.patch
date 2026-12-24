@@ -1,0 +1,10 @@
+Subject: Allow FsBaseFile to detach duplicate names after interrupted rename.
+
+--- a/src/ExFatLib/ExFatFile.h
++++ b/src/ExFatLib/ExFatFile.h
+@@ -836,4 +836,5 @@
+  private:
+   /** ExFatVolume allowed access to private members. */
++  friend class FsBaseFile;
+   friend class ExFatVolume;
+   bool addCluster();

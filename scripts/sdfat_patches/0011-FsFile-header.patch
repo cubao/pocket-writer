@@ -1,0 +1,26 @@
+Subject: Safely detach the extra directory entry for the same cluster chain.
+
+--- a/src/FsLib/FsFile.h
++++ b/src/FsLib/FsFile.h
+@@ -719,4 +719,21 @@
+    */
+   bool remove();
++  // Pocket Writer: SdFat rename can briefly expose two names for the
++  // same cluster chain. Drop only the redundant directory entry.
++  bool removeRenameAlias(const FsBaseFile& keep) {
++    if (!isFile() || !isWritable() || !keep.isFile() ||
++        !firstCluster() || firstCluster() != keep.firstCluster() ||
++        fileSize() != keep.fileSize() || dirIndex() == keep.dirIndex()) {
++      return false;
++    }
++    if (m_fFile && keep.m_fFile && m_fFile->m_vol == keep.m_fFile->m_vol) {
++      m_fFile->m_firstCluster = 0;
++    } else if (m_xFile && keep.m_xFile && m_xFile->m_vol == keep.m_xFile->m_vol) {
++      m_xFile->m_firstCluster = 0;
++    } else {
++      return false;
++    }
++    return remove();
++  }
+   /** Remove a file.
+    *

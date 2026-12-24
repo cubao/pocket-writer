@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
 #include <unordered_map>
 
 #include "sd_files.h"
@@ -26,6 +27,7 @@ class RamCard final : public FsBlockDeviceInterface {
 
  public:
   bool rejectWrites = false;
+  std::function<void()> afterWrite;
   bool isBusy() override { return false; }
   bool syncDevice() override { return true; }
   Sector_t sectorCount() override { return 8u * 1024 * 1024; }
@@ -44,6 +46,7 @@ class RamCard final : public FsBlockDeviceInterface {
       sectors_.erase(sector);
     else
       std::memcpy(sectors_[sector].data(), in, 512);
+    if (afterWrite) afterWrite();
     return true;
   }
   bool readSectors(Sector_t sector, uint8_t* out, size_t n) override {
@@ -120,4 +123,96 @@ TEST(card, real_fat32) {
 }
 TEST(card, real_exfat) {
   exercise<ExFatFormatter>(64);
+}
+
+namespace {
+// Keep each prefix of the actual sector-write stream, dropping all SdFat
+// caches between attempts. This models loss of power between sector writes,
+// not physical torn sectors, controller reordering or a failing flash chip.
+template <class Formatter>
+size_t cutPoints(int type, size_t pad, const std::string& name, const std::string& old,
+                 const std::string& next, bool creating = false) {
+  RamCard card;
+  uint8_t sector[512]{};
+  ASSERT(Formatter().format(&card, sector));
+  SdFiles files;
+  Documents docs(files);
+  auto mount = [&](RamCard& image) {
+    SdMan.mounted = SdMan.vol.begin(&image);
+    ASSERT(files.begin());
+  };
+  mount(card);
+  for (size_t i = 0; i < pad; ++i) ASSERT(files.create(std::to_string(i) + ".md", "padding"));
+  if (!creating) ASSERT_EQ(docs.put(name, old, {}), Error::Ok);
+  std::vector<RamCard> states{card};
+  card.afterWrite = [&]() {
+    states.push_back(card);
+    states.back().afterWrite = {};
+  };
+  ASSERT_EQ(docs.put(name, next, creating ? "" : digest(old)), Error::Ok);
+  card.afterWrite = {};
+  SdMan.vol.end();
+  size_t failures = 0;
+  for (size_t i = 0; i < states.size(); ++i) {
+    auto& snapshot = states[i];
+    mount(snapshot);
+    std::vector<FileInfo> entries;
+    Buffer data;
+    auto l = docs.list(entries);
+    auto e = docs.get(name, data);
+    bool absent = creating && e == Error::NotFound && i + 1 != states.size();
+    bool complete = e == Error::Ok && (data.view() == next || (!creating && data.view() == old));
+    bool ok = l == Error::Ok && entries.size() == pad + !absent && (absent || complete);
+    if (i + 1 == states.size()) ok &= data.view() == next;
+    // Detect dangling directory entries. Reuse free clusters then save a new
+    // revision over the recovered document and mount that image once more.
+    auto base = absent ? std::string() : digest(data.view());
+    const std::string other(4500, 'Z');
+    if (ok)
+      ok = docs.put("check.txt", other, {}) == Error::Ok && docs.put(name, "继续写作", base) == Error::Ok;
+    SdMan.vol.end();
+    if (ok) {
+      mount(snapshot);
+      ok = docs.get(name, data) == Error::Ok && data.view() == "继续写作" &&
+           docs.get("check.txt", data) == Error::Ok && data.view() == other;
+      SdMan.vol.end();
+    }
+    if (!ok) {
+      std::fprintf(stderr, "FAT%d pad %zu %s (%zu -> %zu) cut %zu/%zu list %d entries %zu read %d size %zu\n",
+                   type, pad, name.c_str(), old.size(), next.size(), i, states.size() - 1, int(l),
+                   entries.size(), int(e), data.size);
+      ++failures;
+    }
+  }
+  SdMan.mounted = false;
+  ASSERT_EQ(failures, 0u);
+  return states.size();
+}
+
+template <class Formatter>
+void exerciseRecovery(int type) {
+  const std::string old = "旧稿" + std::string(1800, 'a');
+  const std::string next = "新版" + std::string(2300, 'b');
+  const auto large = szvim::Encode(szvim::Text(6144, U'𠮷'), false, true);
+  auto run = cutPoints<Formatter>;
+  size_t cuts = run(type, 0, "测试长文件名.md", old, next, false);
+  cuts += run(type, 0, "draft.txt", old, "", false);
+  cuts += run(type, 0, "new.txt", "", next, true);
+  cuts += run(type, 0, "empty.txt", "", next, false);
+  cuts += run(type, 0, "book.md", old, large, false);
+  cuts += run(type, 0, "book.md", large, next, false);
+  // Exercise both sides of 512-byte directory boundaries.
+  for (size_t pad = 0; pad < 16; ++pad) {
+    cuts += run(type, pad, std::string(76, 'a') + ".txt", old, next, false);
+  }
+  std::fprintf(stderr, "%s: %zu sector boundaries recovered and re-saved\n", type == 32 ? "FAT32" : "exFAT",
+               cuts);
+}
+}  // namespace
+
+TEST(card, cut_points_fat32) {
+  exerciseRecovery<FatFormatter>(32);
+}
+TEST(card, cut_points_exfat) {
+  exerciseRecovery<ExFatFormatter>(64);
 }

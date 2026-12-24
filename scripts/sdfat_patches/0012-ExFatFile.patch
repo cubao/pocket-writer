@@ -1,0 +1,21 @@
+Subject: Publish the exFAT primary entry only after secondary entries are present.
+
+--- a/src/ExFatLib/ExFatFile.cpp
++++ b/src/ExFatLib/ExFatFile.cpp
+@@ -471,5 +471,7 @@
+     if (i == 0) {
+       dirFile = reinterpret_cast<DirFile_t*>(cache);
+-      dirFile->type = EXFAT_TYPE_FILE;
++      // Pocket Writer: keep the primary inactive while the stream and
++      // filename entries may still straddle an unwritten sector.
++      dirFile->type = EXFAT_TYPE_FILE & 0x7F;
+       m_setCount = freeNeed - 1;
+       dirFile->setCount = m_setCount;
+@@ -511,4 +513,7 @@
+     }
+   }
++  cache = dirCache(0, FsCache::CACHE_FOR_WRITE);
++  if (!cache) goto fail;
++  cache[0] = EXFAT_TYPE_FILE;
+   return sync();
+ #endif  // EXFAT_READ_ONLY

@@ -82,4 +82,14 @@ bool SdFiles::remove(const std::string& name) {
   panel::finish();
   return SdMan.remove(path(name).c_str());
 }
+
+bool SdFiles::discard(const std::string& extra, const std::string& keep) {
+  panel::finish();
+  auto live = SdMan.open(path(keep).c_str());
+  auto temp = SdMan.open(path(extra).c_str(), O_RDWR);
+  if (!live || !temp || !live.isFile() || !temp.isFile()) return false;
+  if (live.firstCluster() && live.firstCluster() == temp.firstCluster())
+    return temp.removeRenameAlias(live);
+  return temp.remove();
+}
 }  // namespace writer

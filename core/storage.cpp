@@ -16,6 +16,8 @@ namespace writer {
 namespace {
 constexpr std::string_view kBackup = ".pw-old";
 constexpr std::string_view kStage = ".pw-new";
+constexpr std::string_view kCreate = ".pw-add";
+static_assert(kBackup.size() == kStage.size() && kBackup.size() == kCreate.size());
 constexpr const char* kTrash = ".pw-trash";
 
 bool ends(std::string_view name, std::string_view suffix) {
@@ -211,18 +213,41 @@ Error Buffer::allocate(uint64_t length) {
 
 Error Documents::recover(const std::string& name) {
   const auto old = name + std::string(kBackup);
+  const auto stage = name + std::string(kStage);
+  const auto added = name + std::string(kCreate);
   if (files_.exists(old)) {
     if (files_.exists(name)) {
       // Leave the backup available for manual recovery on any read failure.
       Buffer committed;
       if (files_.read(name, committed) != Error::Ok || validate(committed.view()) != Error::Ok)
         return Error::Io;
-      if (!files_.remove(old)) return Error::Io;
+      // SdFat can persist an empty destination before linking the source.
+      // With both side files still present this cannot be an acknowledged
+      // empty save. Roll back the placeholder, even if it is valid UTF-8.
+      if (!committed.size && files_.exists(stage)) {
+        if (!files_.remove(name) || !files_.move(old, name)) return Error::Io;
+      } else if (!files_.discard(old, name))
+        return Error::Io;
     } else if (!files_.move(old, name))
       return Error::Io;
   }
-  const auto stage = name + std::string(kStage);
-  if (files_.exists(stage) && !files_.remove(stage)) return Error::Io;
+  if (files_.exists(stage)) {
+    if (files_.exists(name) ? !files_.discard(stage, name) : !files_.remove(stage)) return Error::Io;
+  }
+  if (files_.exists(added)) {
+    if (!files_.exists(name)) return files_.remove(added) ? Error::Ok : Error::Io;
+    // Creation has no original. A destination can only have appeared
+    // after the complete .pw-add file was closed and verified.
+    Buffer current;
+    if (files_.read(name, current) != Error::Ok) return Error::Io;
+    if (!current.size) {
+      if (files_.read(added, current) != Error::Ok || validate(current.view()) != Error::Ok)
+        return Error::Io;
+      if (!files_.remove(name) || !files_.move(added, name)) return Error::Io;
+    } else if (!files_.discard(added, name)) {
+      return Error::Io;
+    }
+  }
   return Error::Ok;
 }
 
@@ -232,7 +257,7 @@ Error Documents::list(std::vector<FileInfo>& out) {
   bool full = false;
   // Never mutate a FAT directory under an open iterator.
   if (!files_.visit([&](std::string_view name, uint64_t) {
-        if (ends(name, kBackup) || ends(name, kStage)) {
+        if (ends(name, kBackup) || ends(name, kStage) || ends(name, kCreate)) {
           name.remove_suffix(kBackup.size());
           if (validName(name)) {
             if (pending.size() >= 2 * kMaxFiles) {
@@ -304,7 +329,7 @@ Error Documents::put(const std::string& name, std::string_view bytes, std::strin
     if (digest(bytes) == current) return Error::Ok;
   }
 
-  const auto stage = name + std::string(kStage), old = name + std::string(kBackup);
+  const auto stage = name + std::string(base.empty() ? kCreate : kStage), old = name + std::string(kBackup);
   if (!files_.create(stage, bytes)) return Error::Io;
   auto remaining = bytes;
   const auto checked = files_.stream(stage, [&](size_t length, std::string_view chunk) {

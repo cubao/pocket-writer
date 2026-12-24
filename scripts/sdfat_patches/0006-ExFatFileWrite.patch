@@ -1,4 +1,4 @@
-Subject: Use unsigned intermediate sums for the exFAT entry checksum.
+Subject: Use unsigned checksum arithmetic and unlink before freeing exFAT clusters.
 
 --- a/src/ExFatLib/ExFatFileWrite.cpp
 +++ b/src/ExFatLib/ExFatFileWrite.cpp
@@ -9,3 +9,38 @@ Subject: Use unsigned intermediate sums for the exFAT entry checksum.
 +    checksum = ((static_cast<uint32_t>(checksum) << 15) | (checksum >> 1)) + data[i];
    }
    return checksum;
+@@ -256,4 +256,20 @@
+     goto fail;
+   }
++  // Pocket Writer: persist the unlink before releasing the chain. A
++  // power cut can leak a cluster, but cannot leave a live entry pointing
++  // into free space. The alias recovery path deliberately keeps the chain.
++  for (uint8_t is = 0; is <= m_setCount; is++) {
++    cache = dirCache(is, FsCache::CACHE_FOR_WRITE);
++    if (!cache) {
++      DBG_FAIL_MACRO;
++      goto fail;
++    }
++    // Mark entry not used.
++    cache[0] &= 0x7F;
++  }
++  if (!m_vol->cacheSync()) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
+   // Free any clusters.
+   if (m_firstCluster) {
+@@ -272,13 +288,4 @@
+   }
+ 
+-  for (uint8_t is = 0; is <= m_setCount; is++) {
+-    cache = dirCache(is, FsCache::CACHE_FOR_WRITE);
+-    if (!cache) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-    // Mark entry not used.
+-    cache[0] &= 0x7F;
+-  }
+   // Set this file closed.
+   m_attributes = FILE_ATTR_CLOSED;

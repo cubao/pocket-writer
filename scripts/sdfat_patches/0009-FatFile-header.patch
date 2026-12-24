@@ -1,0 +1,9 @@
+Subject: Allow FsBaseFile to detach duplicate names after interrupted rename.
+
+--- a/src/FatLib/FatFile.h
++++ b/src/FatLib/FatFile.h
+@@ -1005,3 +1005,4 @@
+  private:
+   /** FatVolume allowed access to private members. */
++  friend class FsBaseFile;
+   friend class FatVolume;

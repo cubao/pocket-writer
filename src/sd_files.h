@@ -12,5 +12,6 @@ class SdFiles final : public Files {
   bool create(const std::string& name, std::string_view bytes) override;
   bool move(const std::string& from, const std::string& to) override;
   bool remove(const std::string& name) override;
+  bool discard(const std::string& extra, const std::string& keep) override;
 };
 }  // namespace writer
