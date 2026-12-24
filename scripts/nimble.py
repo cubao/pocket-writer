@@ -17,4 +17,4 @@ env.AddBuildMiddleware(configure, "*/NimBLE-Arduino/src/*")
 env.AddBuildMiddleware(configure, "*/BleKeyboardHost/src/BleKeyboardHost.cpp")
 
 # .incbin inputs are invisible to SCons' normal header dependency scanner.
-env.Depends("$BUILD_DIR/src/core/assets.S.o", ["$PROJECT_DIR/assets/pinyin.bin", "$PROJECT_DIR/assets/font.bin"])
+env.Depends("$BUILD_DIR/src/core/assets.S.o", ["$PROJECT_DIR/assets/pinyin.bin", "$PROJECT_DIR/assets/font.bin", "$PROJECT_DIR/web/index.html"])

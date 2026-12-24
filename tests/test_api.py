@@ -12,6 +12,15 @@ class Api(unittest.TestCase):
         self.root = self.device.root
         self.request = self.device.request
 
+    def test_index_is_embedded_offline_and_requires_a_code_for_data(self):
+        status, page, headers = self.request("GET", "/", auth=False)
+        self.assertEqual(200, status)
+        self.assertEqual("text/html", headers.get_content_type())
+        self.assertIn(b"X-Writer-Token", page)
+        self.assertNotIn(TOKEN.encode(), page)
+        self.assertNotIn(b"https://", page)
+        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+
     def test_authentication_and_scope(self):
         (self.root / "draft.txt").write_bytes(b"private")
         (self.root / "other.jpg").write_bytes(b"binary")

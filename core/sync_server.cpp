@@ -15,6 +15,8 @@
 #include <cstring>
 #include <new>
 
+extern "C" const char writer_web[], writer_web_end[];
+
 namespace writer {
 namespace {
 using View = std::string_view;
@@ -242,6 +244,9 @@ struct SyncServer::Client {
   void route(View header, View tail, uint32_t now) {
     Request req;
     if (!req.parse(header)) return reply(400, "请求头格式错误");
+    if (req.method == "GET" && req.target == "/")
+      return reply(200, {writer_web, static_cast<size_t>(writer_web_end - writer_web)},
+                   "text/html; charset=utf-8");
     if (req.method == "GET" && req.target == "/favicon.ico") return reply(204, {});
     if (req.token != owner.token_) return reply(401, "请核对设备屏幕上的同步码");
     owner.lastActivity_ = now;

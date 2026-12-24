@@ -19,9 +19,11 @@ add_library(writer STATIC
 target_include_directories(writer PUBLIC core core/editor lib/BleKeyboardHost/include)
 target_compile_options(writer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-fno-exceptions>)
 set(assets "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+set(web "${CMAKE_CURRENT_SOURCE_DIR}/web/index.html")
 set_property(SOURCE core/assets.S PROPERTY COMPILE_DEFINITIONS
+  "WEB_FILE=\"${web}\""
   "PINYIN_FILE=\"${assets}/pinyin.bin\"" "FONT_FILE=\"${assets}/font.bin\"")
-set_property(SOURCE core/assets.S PROPERTY OBJECT_DEPENDS "${assets}/pinyin.bin;${assets}/font.bin")
+set_property(SOURCE core/assets.S PROPERTY OBJECT_DEPENDS "${assets}/pinyin.bin;${assets}/font.bin;${web}")
 
 if(NOT APPLE)
   find_package(OpenSSL REQUIRED COMPONENTS Crypto)

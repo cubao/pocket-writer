@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>口袋写字机 · 文稿同步</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink:#1d3029; --muted:#596b61; --accent:#215640; --paper:#fffefa;
+  --line:#d9ded4; --wash:#e6efe6; --error:#9a3822;
+  font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:#f3f4ee;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0 }
+header,main,footer { max-width:1180px; margin:auto; padding:0 36px }
+header,.brand,.bar,.tools,.actions,button,.connection { display:flex; align-items:center; gap:10px }
+header,.bar { justify-content:space-between }
+header { height:92px }
+.brand { font-size:19px; letter-spacing:.05em; font-weight:700 }
+.brand svg { color:var(--accent); width:36px; height:36px }
+.brand small { padding-left:14px; margin-left:6px; border-left:1px solid #bfc8b9; font-weight:400 }
+small,.muted,footer { font-size:13px; color:var(--muted); letter-spacing:0 }
+.connection { font-size:14px }
+.dot { background:#7c877d; border-radius:50%; width:8px; height:8px }
+.ready .dot { background:#238051; box-shadow:0 0 0 4px #d8e9db }
+h1,h2,p,pre { margin:0 }
+h1 { font-size:26px; letter-spacing:.03em; line-height:1.45 }
+h2 { font-size:18px; line-height:1.5; overflow-wrap:anywhere }
+input,button { font:inherit; border:1px solid #c7d0c4; border-radius:7px; background:var(--paper); color:inherit; padding:9px 14px }
+button { cursor:pointer; justify-content:center; font-weight:500; line-height:1.4; white-space:nowrap }
+button:hover { background:#eef3eb }
+button.primary { border-color:var(--accent); color:white; background:var(--accent) }
+button.primary:hover { background:#143d2d }
+button:disabled { opacity:.56; cursor:wait }
+button.text { border-color:transparent; font-size:14px; color:var(--accent); background:transparent; padding:6px }
+button.text:hover { text-decoration:underline }
+button svg { height:18px; width:18px; flex:none }
+:focus-visible { outline:3px solid #ae6716; outline-offset:2px }
+.panel,dialog { border:1px solid var(--line); background:var(--paper); border-radius:13px; box-shadow:0 4px 15px #25372c06 }
+#join { width:min(480px,100%); padding:40px; margin:clamp(30px,11vh,120px) auto 25px }
+.eyebrow { font:600 12px/1.5 ui-monospace,monospace; color:var(--accent); letter-spacing:.2em; margin-bottom:12px }
+#join p { margin-top:12px; color:var(--muted) }
+label { display:block; font-size:14px; margin:28px 0 6px }
+#code { font:18px/1.6 ui-monospace,monospace; letter-spacing:.12em; width:100%; padding:10px 14px }
+#join button { width:100%; margin-top:15px; padding:13px }
+#loginError,#feedback.error { color:var(--error) }
+#feedback { color:var(--accent); margin:0 0 14px }
+#feedback:empty,#loginError:empty { display:none }
+#desk { display:grid; grid-template-columns: minmax(266px,30%) minmax(0,1fr); overflow:hidden }
+aside { border-right:1px solid var(--line); background:#fafbf6; min-width:0 }
+aside .bar { margin:20px 22px 14px }
+aside .primary { margin:0 20px 15px; width:calc(100% - 40px) }
+#list { max-height:calc(100dvh - 315px); min-height:240px; overflow-y:auto; padding:0 10px 12px }
+#list button { display:grid; grid-template-columns:1fr auto; width:100%; text-align:left; padding:14px 12px; border-color:transparent; background:transparent; font-size:14px }
+#list button:hover { background:#f0f3eb }
+#list button[aria-current=true] { background:var(--wash); color:#144f36; font-weight:650 }
+#list span { overflow:hidden; text-overflow:ellipsis }
+#list small { font-size:12px; font-weight:400; font-variant-numeric:tabular-nums }
+article { display:flex; flex-direction:column; min-width:0; min-height:clamp(430px,72vh,950px) }
+article .bar { padding:22px 30px; border-bottom:1px solid var(--line); flex-wrap:wrap; gap:15px }
+article h2 { font-size:20px }
+.tools button { font-size:14px }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4; font:17px/2.03 "Songti SC","Noto Serif CJK SC",Georgia,serif; letter-spacing:.015em }
+#preview { padding:30px clamp(24px,4vw,60px); max-height:calc(100dvh - 265px); overflow-y:auto }
+#empty { margin:auto; color:var(--muted); padding:40px; text-align:center }
+footer { padding-top:20px; padding-bottom:28px; text-align:center }
+dialog { width:min(520px,92%); padding:26px; color:inherit }
+dialog::backdrop { background:#17261f66 }
+dialog p { overflow-wrap:anywhere; margin-top:10px }
+dialog pre { margin:16px 0 20px; padding:14px; background:#f3f4ee; border-radius:6px; overflow-y:auto; max-height:36vh; font-size:15px }
+.actions { justify-content:end }
+@media(max-width:760px){
+  header,main,footer { padding-left:16px; padding-right:16px }
+  header { height:72px }
+  .brand { font-size:17px; gap:7px }
+  .brand small { display:none }
+  .brand svg { width:30px }
+  .connection { gap:6px; font-size:13px }
+  #join { padding:24px; margin-top:6vh }
+  #desk { display:block }
+  aside { border-right:0; border-bottom:1px solid var(--line); padding-top:1px }
+  aside .bar { margin:12px 18px 8px }
+  aside .primary { margin:0 14px 8px; width:calc(100% - 28px) }
+  #list { min-height:0; max-height:168px; padding:0 6px 8px }
+  #list button { padding:11px 12px }
+  article { min-height:250px }
+  article .bar { padding:16px 18px; gap:12px }
+  article h2 { font-size:18px }
+  #preview { padding:18px; max-height:none; font-size:16px }
+  .tools button { padding:8px 11px }
+}
+</style>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 36 36" fill="none">
+      <rect x="1" y="1" width="34" height="34" rx="7" fill="currentColor"/>
+      <path d="M9 9h18v18H9zM14 14h8m-8 5h8m-8 5h4" stroke="#fffefa" stroke-width="1.8"/>
+    </svg>
+    口袋写字机 <small>文稿同步</small>
+  </div>
+  <div class="connection"><i class="dot"></i><span id="state">X4 等待连接</span>
+    <button id="disconnect" class="text" hidden>断开</button>
+  </div>
+</header>
+<main>
+  <form class="panel" id="join" autocomplete="off">
+    <div class="eyebrow">POCKET WRITER / X4</div>
+    <h1>连接写字机</h1>
+    <p>在 X4 上打开「Wi-Fi 同步」，连接屏幕上的热点，再输入本次同步码。</p>
+    <label for="code">同步码</label>
+    <input id="code" type="password" required maxlength="128" spellcheck="false" autocomplete="off" autocapitalize="off">
+    <p role="alert" id="loginError"></p>
+    <button class="primary" type="submit">连接设备</button>
+  </form>
+  <div id="feedback" role="status"></div>
+  <section class="panel" id="desk" hidden>
+    <aside>
+      <div class="bar">
+        <h2>文稿 <small id="total"></small></h2>
+        <button id="refresh" class="text">刷新</button>
+      </div>
+      <button id="upload" class="primary">
+        <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3v14M3 10h14"/></svg>
+        上传新文稿
+      </button>
+      <nav id="list" aria-label="文稿列表"></nav>
+    </aside>
+    <article>
+      <div id="empty">还没有文稿。可以上传 UTF-8 的 .txt 或 .md 文件。</div>
+      <div class="bar" id="toolbar" hidden>
+        <div><h2 id="name"></h2><span class="muted" id="meta"></span></div>
+        <div class="tools">
+          <button id="replace">替换文稿</button>
+          <button id="download" class="primary">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>
+            下载原文
+          </button>
+        </div>
+      </div>
+      <pre id="preview" hidden></pre>
+    </article>
+  </section>
+  <input type="file" id="pick" accept=".txt,.md" hidden>
+  <dialog id="confirm" aria-labelledby="question">
+    <h2 id="question"></h2>
+    <p id="summary"></p>
+    <pre id="sample"></pre>
+    <div class="actions">
+      <button id="cancel">取消</button>
+      <button id="send" class="primary">确认上传</button>
+    </div>
+  </dialog>
+</main>
+<footer id="hint">文稿通过本地热点传输。完成后按 X4 返回键继续写作。</footer>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const fileURL = name => '/api/file?name=' + encodeURIComponent(name);
+const size = n => n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB';
+const decode = bytes => new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+const chars = text => Array.from(text.replace(/\r\n/g, '\n')).length;
+const emptyHint = el('empty').textContent, intro = el('hint').textContent;
+let token = '', statusInfo, current, proposal, busy = false;
+function notice(message, error = false) {
+  const id = el('desk').hidden ? 'loginError' : 'feedback';
+  el(id).textContent = message;
+  el(id).classList.toggle('error', error);
+}
+async function run(work) {
+  if (busy) return;
+  busy = true;
+  notice('');
+  const lock = value => document.querySelectorAll('button, #code').forEach(b => b.disabled = value);
+  lock(true);
+  try { await work(); }
+  catch (error) { notice(error.message, true); }
+  finally { lock(false); busy = false; }
+}
+async function api(path, options = {}) {
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(), 12000);
+  try {
+    const res = await fetch(path, {...options, redirect:'error', cache:'no-store',
+      headers:{...options.headers, 'X-Writer-Token':token}, signal:abort.signal});
+    if (res.status === 412 && options.headers) {
+      throw new Error(options.headers['If-Match'] ?
+        '设备上的文稿已经改变。请刷新并核对后再替换。' : '已有同名文稿，请改名或先打开原文再替换。');
+    }
+    if (!res.ok) throw new Error(await res.text() || '请求失败，请重试。');
+    const bytes = await res.arrayBuffer();
+    return {bytes, etag:res.headers.get('ETag')};
+  } catch (error) {
+    if (error instanceof TypeError || error.name === 'AbortError')
+      throw new Error('连接中断，请检查 X4 热点，刷新后核对传输结果。');
+    throw error;
+  } finally { clearTimeout(deadline); }
+}
+async function json(path) { return JSON.parse(decode((await api(path)).bytes)); }
+function showEmpty(message) {
+  current = null;
+  for (const id of ['name', 'preview', 'meta']) el(id).textContent = '';
+  el('toolbar').hidden = el('preview').hidden = true;
+  el('empty').hidden = false;
+  el('empty').textContent = message;
+}
+async function openFile(name) {
+  showEmpty('正在读取…');
+  for (const item of el('list').children) item.setAttribute('aria-current', item.dataset.name === name);
+  try {
+    const {bytes, etag} = await api(fileURL(name));
+    if (!/^"[a-f0-9]{64}"$/.test(etag)) throw new Error('文稿缺少版本号。');
+    const text = decode(bytes);
+    current = {name, bytes, etag};
+    el('name').textContent = name;
+    el('meta').textContent = chars(text) + ' 字符  ·  ' + size(bytes.byteLength) + '  ·  UTF-8';
+    el('preview').textContent = text || '（空文稿）';
+    el('empty').hidden = true;
+    el('toolbar').hidden = el('preview').hidden = false;
+    el('preview').scrollTop = 0;
+  } catch (error) {
+    showEmpty('无法读取所选文稿。');
+    throw error;
+  }
+}
+async function refresh(preferred = current?.name) {
+  const {files} = await json('/api/files');
+  el('total').textContent = files.length + ' / ' + statusInfo.maxFiles;
+  el('list').replaceChildren();
+  for (const file of files) {
+    const button = document.createElement('button');
+    button.dataset.name = button.title = file.name;
+    const title = document.createElement('span'), detail = document.createElement('small');
+    title.textContent = file.name;
+    detail.textContent = size(file.size);
+    button.append(title, detail);
+    button.onclick = () => run(() => openFile(file.name));
+    el('list').append(button);
+  }
+  if (!files.length) return showEmpty(emptyHint);
+  await openFile(files.find(f => f.name === preferred)?.name || files[0].name);
+  el('list').querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+}
+el('join').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    token = el('code').value.trim();
+    statusInfo = await json('/api/status');
+    el('code').value = '';
+    el('state').textContent = 'X4 已连接';
+    el('state').parentElement.classList.add('ready');
+    el('join').hidden = true;
+    el('desk').hidden = el('disconnect').hidden = false;
+    el('hint').textContent = 'UTF-8 纯文本  ·  每篇最多 ' + statusInfo.maxChars +
+      ' 字符  ·  传输完成后按 X4 返回键退出同步';
+    await refresh();
+  });
+};
+el('disconnect').onclick = () => {
+  token = '';
+  statusInfo = proposal = null;
+  showEmpty(emptyHint);
+  el('list').replaceChildren();
+  el('pick').value = el('code').value = '';
+  el('pick').onchange = null;
+  for (const id of ['feedback','loginError','sample','summary','question']) el(id).textContent = '';
+  el('desk').hidden = el('disconnect').hidden = true;
+  el('state').parentElement.classList.remove('ready');
+  el('state').textContent = 'X4 等待连接';
+  el('hint').textContent = intro;
+  el('join').hidden = false;
+  el('code').focus();
+};
+el('refresh').onclick = () => run(() => refresh());
+el('download').onclick = () => {
+  if (!current) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([current.bytes], {type:'text/plain;charset=utf-8'}));
+  link.download = current.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 15000);
+};
+function choose(replace) {
+  const input = el('pick');
+  const target = replace ? current : null;
+  input.value = '';
+  input.onchange = () => run(async () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (!/\.(txt|md)$/i.test(file.name)) throw new Error('请选择 .txt 或 .md 文件。');
+    if (file.size > statusInfo.maxBytes) throw new Error('文件太大，请先拆分文稿。');
+    const bytes = await file.arrayBuffer();
+    let text;
+    try { text = decode(bytes); }
+    catch { throw new Error('请将文件保存为 UTF-8 纯文本。'); }
+    if (chars(text) > statusInfo.maxChars) throw new Error('文稿超过字符上限，请先拆分。');
+    proposal = {bytes, name:target?.name || file.name, base:target?.etag};
+    el('question').textContent = target ? '替换「' + target.name + '」？' : '上传「' + file.name + '」？';
+    el('summary').textContent = (target ? '将用本地文件「' + file.name + '」更新设备上的原文。' : '') +
+      chars(text) + ' 字符，' + size(bytes.byteLength);
+    el('sample').textContent = text || '（空文稿）';
+    el('send').textContent = target ? '确认替换' : '确认上传';
+    el('confirm').showModal();
+    requestAnimationFrame(() => el('cancel').focus());
+  });
+  input.click();
+}
+el('upload').onclick = () => choose(false);
+el('replace').onclick = () => choose(true);
+el('cancel').onclick = () => el('confirm').close();
+el('confirm').onclose = () => {
+  proposal = null;
+  el('sample').textContent = '';
+  el('pick').value = '';
+  el('pick').onchange = null;
+};
+el('send').onclick = () => {
+  const {name, bytes, base} = proposal;
+  el('confirm').close();
+  run(async () => {
+    await api(fileURL(name), {method:'PUT', body:bytes,
+      headers:base ? {'If-Match':base} : {'If-None-Match':'*'}});
+    await refresh(name);
+    notice('已保存「' + name + '」。');
+  });
+};
+</script>
+</html>

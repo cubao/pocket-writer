@@ -2,6 +2,7 @@
 #ifndef PINYIN_FILE
 #define PINYIN_FILE "assets/pinyin.bin"
 #define FONT_FILE "assets/font.bin"
+#define WEB_FILE "web/index.html"
 #endif
 #ifdef __APPLE__
 .section __TEXT,__const
@@ -22,6 +23,12 @@ SYM(writer_font):
 .incbin FONT_FILE
 .globl SYM(writer_font_end)
 SYM(writer_font_end):
+.balign 4
+.globl SYM(writer_web)
+SYM(writer_web):
+.incbin WEB_FILE
+.globl SYM(writer_web_end)
+SYM(writer_web_end):
 #if defined(__linux__)
 .section .note.GNU-stack,"",@progbits
 #endif
