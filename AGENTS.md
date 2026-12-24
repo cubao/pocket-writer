@@ -5,7 +5,7 @@
 - 产品只有一条主线。阅星曈 X4 原版（ESP32-C3、无 PSRAM）接 BLE 键盘，用 szvim 离线写 UTF-8 纯文本，在 microSD 卡保存，再按需交给浏览器或本地 Git。避免引入电子书渲染、联网账号、阅读书架、插件运行时和常驻服务。
 - 本仓库是开发目标。`../crossmux`、`../crosspoint-reader`、`~/git/shouzibilu` 用于追溯和对照。日常构建不依赖它们。移植时记录提交、来源、许可及本地修改，见 [NOTICE.md](NOTICE.md)。
 - 用户要求分步提交。按功能或独立修复提交，先查看已有修改，保留用户的工作。构建产物、个人文稿、网络凭据、设备备份及本机路径配置不要入库。提交不包含远程推送。
-- 当前阶段只做主机验证、模拟和交叉编译。真机连接、擦写、烧录与掉电试验留到用户安排的上机阶段，按[上机清单](docs/bringup.md)区分实际结果和预期。不要从编译通过推断硬件可用性。
+- 按[上机清单](docs/bringup.md)区分主机测试、USB 识别、设备备份、写入校验和实机启动。此次上机只走 USB。`make usb-check` 只查询串口列表，不能据此判断机型、启动分区或固件能否运行。备份和串口日志留在仓库外。
 
 ## 代码入口
 
@@ -14,7 +14,7 @@
 | `core/editor/` | 手自笔录 szvim 移植、输入法、UTF-8 与列宽。文件命令经回调交给工作区 |
 | `core/workspace.*`、`storage.*` | 一次一份文稿、自动保存、列表、文件名校验、版本检查、临时文件与恢复 |
 | `core/keyboard.*`、`layout.*`、`screen.*` | 键盘映射、软换行、光标与 800×480 单色画面 |
-| `src/main.cpp`、`device.*` | X4 启动、NVS、按键、电源与写作、同步、休眠之间的状态切换 |
+| `src/main.cpp`、`boot_recovery.*`、`device.*` | X4 启动、双槽恢复、NVS、按键、电源与写作、同步、休眠之间的状态切换 |
 | `src/sd_files.*`、`x4_panel.*`、`keyboard_panel.*`、`hotspot.*` | SD、共享 SPI、蓝牙配对界面与临时热点 |
 | `lib/` | 从 FreeInk SDK 导入的硬件库。`BleKeyboardHost` 在本仓维护，`KeyboardReports` 处理 HID 报告 |
 | `core/sync_server.*`、`web/index.html`、`scripts/sync.py` | 固件和主机共用的 HTTP 接口、离线单页、电脑端三方比较和本地 Git |

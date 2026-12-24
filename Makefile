@@ -1,8 +1,9 @@
-.PHONY: test sanitize firmware image-check card-test simulator sim web-test
+.PHONY: test sanitize firmware image-check usb-check card-test simulator sim web-test
 BUILD ?= build/host
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 PIO ?= $(if $(wildcard .venv/bin/pio),.venv/bin/pio,pio)
 DRAFTS ?= build/sim/Writer
+USB_WAIT ?= 0
 
 test:
 	cmake -S . -B $(BUILD) $(CMAKE_ARGS)
@@ -31,6 +32,9 @@ firmware:
 
 image-check:
 	$(PYTHON) scripts/check_firmware.py
+
+usb-check:
+	$(PYTHON) scripts/check_usb.py --wait "$(USB_WAIT)"
 
 card-test:
 	cmake -S . -B build/card -DWRITER_CARD_TESTS=ON -DWRITER_SANITIZE=ON

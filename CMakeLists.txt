@@ -54,6 +54,7 @@ add_executable(pocket-writer host/main.cpp)
 target_link_libraries(pocket-writer PRIVATE virtual_x4)
 
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+add_test(NAME usb_inventory COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_usb.py")
 add_test(NAME api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_api.py")
 add_test(NAME sync COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sync.py")
 set_tests_properties(api sync PROPERTIES ENVIRONMENT "WRITER_EXE=$<TARGET_FILE:pocket-writer>" TIMEOUT 45)

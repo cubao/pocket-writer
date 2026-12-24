@@ -1,6 +1,6 @@
 # X4 首次上机清单
 
-当前只完成了主机测试与固件构建。下列真机项目均待执行。此处没有自动探测、擦写或上传设备的命令。
+首轮 USB 实测中，原厂系统能翻页，电脑能用同一根线识别手机。X4 接两个 USB 口都在分配设备地址时失败，没有串口。尚未读取芯片、备份、擦写或验证开机。仅凭这些现象无法确认 USB 是否被限制。
 
 ## 电脑上先做
 
@@ -26,6 +26,19 @@ make image-check
 | `.pio/build/x4/firmware.factory.bin` | 合并镜像包含引导程序、分区、启动数据和应用。覆盖范围内可能有设备原有的 NVS 等数据 |
 
 `make image-check` 验证本地镜像互相匹配、校验值正确、核心符号已链接、字库和网页等资源与工作树一致。它无法读取设备分区或证明能启动。
+
+## USB 连接
+
+用支持数据传输的线直连已开机的原版 X4。在 Mac 上如有配件连接提示，允许本次连接。需要区分普通唤醒与重启时，在原系统已保存且空闲时轻按一下机身 RESET，松开后长按电源键开机。可参考[官方 X4 手册](https://www.xteink.com/pages/user-guide)和 [Mac 配件连接说明](https://support.apple.com/zh-cn/102282)。
+
+```sh
+make usb-check
+make usb-check USB_WAIT=30
+```
+
+第一条检查当前串口，第二条可在接线前启动。只查询系统串口列表，不打开串口、复位或写入设备。连续两次看见同一个 Espressif USB Serial/JTAG 端口（`303a:1001`）才报告候选。端口闪现、缺失或有多个候选时返回非零。其他芯片也使用这个标识，仍要确认是原版 X4 和 ESP32-C3。X4 Pro、X4 Classic 等 S3 设备不能刷此镜像。
+
+macOS 下可用 `ioreg -p IOUSB -w0` 对照 USB 总线。若系统无法给设备分配地址，串口工具无法接管，调整波特率无效。用同线同口的另一台设备验证数据通路，再换线、换电脑或尝试 USB 2.0 集线器，区分主机兼容性与设备侧问题。部分 X4 出厂限制了 USB 刷写，见 [CrossPoint 说明](https://github.com/crosspoint-reader/crosspoint-reader#usb-locked-devices-xteink-unlocker)。不要在未确认恢复方式时直接将应用镜像改名卡刷。[厂商说明](https://xtcloud.xteink.com/zh-cn/firmware)指出刷入第三方固件会影响官方质保。
 
 ## 真机准备
 
