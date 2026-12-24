@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <iterator>
 
+#include "layout.h"
+
 namespace writer {
 namespace {
 struct Layout {
@@ -383,6 +385,9 @@ void Workspace::key(const std::string& key, uint32_t now) {
     return;
   }
   if (key == "Ctrl+O") return browse();
+  if ((key == "PageUp" || key == "PageDown") && editor_->composition().raw.empty() &&
+      (editor_->mode() == szvim::Mode::Normal || editor_->mode() == szvim::Mode::Insert))
+    return movePage(*editor_, key == "PageDown");
   const auto revision = editor_->revision();
   bool wasDirty = dirty();
   editor_->Key(key, engine_);

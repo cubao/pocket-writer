@@ -1,0 +1,286 @@
+#include "screen.h"
+
+#include <algorithm>
+#include <cstring>
+
+extern "C" const uint8_t writer_font[];
+
+namespace writer {
+namespace {
+using std::to_string;
+constexpr int left = 16, right = 784, cell = 12, body = 46, step = 28, divider = 384;
+struct Glyphs {
+  char32_t first, last;
+  int offset, pitch;
+};
+constexpr Glyphs glyphs[] = {
+#include "../assets/font.inc"
+};
+
+int pixels(std::string_view label) {
+  int cells = 0;
+  szvim::VisitUtf8(label, [&](char32_t c) {
+    cells += szvim::Width(c, cells);
+    return true;
+  });
+  return cells * cell;
+}
+
+std::string count(size_t current, size_t total) {
+  return to_string(current) + "/" + to_string(total);
+}
+}  // namespace
+
+void Screen::rect(int x, int y, int w, int h, bool black) {
+  const int xEnd = std::min(width, x + w), yEnd = std::min(height, y + h);
+  for (int j = std::max(0, y); j < yEnd; ++j) {
+    auto* scan = pixels_ + j * (width / 8);
+    for (int i = std::max(0, x); i < xEnd; ++i) {
+      uint8_t bit = 128 >> (i & 7);
+      if (black)
+        scan[i >> 3] &= ~bit;
+      else
+        scan[i >> 3] |= bit;
+    }
+  }
+}
+
+void Screen::glyph(int x, int y, char32_t ch, bool inverse) {
+  if (ch <= ' ' || x < 0 || y < 0 || y + 24 > height) return;
+  const int advance = cell * szvim::Width(ch, 0);
+  if (!advance || x + advance > width) return;
+  for (const auto& run : glyphs) {
+    if (ch < run.first || ch > run.last) continue;
+    const auto* bits = writer_font + run.offset + (ch - run.first) * 24 * run.pitch;
+    for (int j = 0; j < 24; ++j) {
+      auto* scan = pixels_ + (y + j) * (width / 8);
+      for (int i = 0; i < advance; ++i) {
+        if (!(bits[i >> 3] & (128 >> (i & 7)))) continue;
+        int k = x + i;
+        uint8_t bit = 128 >> (k & 7);
+        if (inverse)
+          scan[k >> 3] |= bit;
+        else
+          scan[k >> 3] &= ~bit;
+      }
+      bits += run.pitch;
+    }
+    return;
+  }
+  // Missing glyphs retain their column width and original Unicode on disk.
+  rect(x + 2, y + 4, advance - 4, 16, !inverse);
+  rect(x + 3, y + 5, advance - 6, 14, inverse);
+}
+
+void Screen::print(int x, int y, std::string_view text, int end, bool inverse) {
+  int col = 0;
+  szvim::VisitUtf8(text, [&](char32_t ch) {
+    const int n = szvim::Width(ch, col);
+    if (x + (col + n) * cell > end) return false;
+    glyph(x + col * cell, y, ch, inverse);
+    col += n;
+    return true;
+  });
+}
+
+void Screen::begin(std::string_view title, std::string_view badge) {
+  std::memset(pixels_, 255, bytes);
+  const int n = std::min(pixels(badge), 36 * cell);
+  const int end = badge.empty() ? right : right - n - 36;
+  print(left, 7, title, end);
+  if (!badge.empty()) {
+    rect(right - n - 16, 5, n + 16, 28);
+    print(right - n - 8, 7, badge, right, true);
+  }
+  rect(left, 38, right - left, 2);
+  rect(left, divider, right - left, 1);
+}
+
+void Screen::row(size_t n, std::string_view label, bool selected, std::string_view detail) {
+  if (n >= kRows) return;
+  int y = body + n * step;
+  if (selected) rect(left, y - 2, right - left, 28);
+  int x = right - cell - std::min(30 * cell, pixels(detail));
+  print(left + cell, y, label, x - cell, selected);
+  print(x, y, detail, right - cell, selected);
+}
+
+void Screen::footer(std::string_view status, std::string_view hint) {
+  print(left, 399, status);
+  print(left, 439, hint);
+}
+
+void Screen::field(szvim::View text, size_t cursor, int y) {
+  const size_t col = szvim::Cells(text.substr(0, cursor));
+  size_t offset = 0;
+  while (!text.empty() && col - offset >= kColumns - 1) {
+    offset += szvim::Width(text.front(), offset);
+    text.remove_prefix(1);
+  }
+  const size_t visible = col - offset;
+  int x = left;
+  for (auto ch : text) {
+    int n = szvim::Width(ch, offset);
+    if (x + n * cell > right) break;
+    glyph(x, y, ch);
+    x += n * cell;
+    offset += n;
+  }
+  // Keep the caret visible at the right edge even in a long name or search.
+  rect(left + std::min(visible, kColumns - 1) * cell - 1, y, 2, 24);
+}
+
+void Screen::compose(const szvim::Composition& c) {
+  constexpr int y = 389;
+  print(left, y, c.raw);
+  rect(left + c.caret * cell - 1, y + 1, 2, 23);
+  auto paging = count(c.page + 1, c.pages()) + "  [ ]";
+  print(right - pixels(paging), y, paging);
+  if (c.candidates.empty()) {
+    print(left, 429, "继续输入拼音，回车保留原文，Esc 取消");
+    return;
+  }
+  const size_t first = c.page * szvim::Composition::page_size;
+  const size_t total = std::min(c.candidates.size() - first, szvim::Composition::page_size);
+  // Two rows, all nine numbered choices. Extra space goes to longer phrases.
+  for (size_t i = 0; i < total;) {
+    const size_t end = std::min(total, i + 5);
+    int x = left;
+    for (; i < end; ++i) {
+      const auto& word = c.candidates[first + i].text;
+      const int yy = i < 5 ? 419 : 449;
+      int room = right - x;
+      for (size_t k = i + 1; k < end; ++k)
+        room -= 3 * cell + std::min(8 * cell, pixels(c.candidates[first + k].text));
+      const int wordEnd = x + room - cell;
+      const bool longWord = pixels(word) > room - 3 * cell;
+      rect(x, yy, 17, 24);
+      glyph(x + 2, yy, U'1' + i, true);
+      print(x + 2 * cell, yy, word, wordEnd - (longWord ? cell : 0));
+      if (longWord) glyph(wordEnd - cell, yy, U'…');
+      x += std::min(room, pixels(word) + 3 * cell);
+    }
+  }
+}
+
+void Screen::editor(const Workspace& app, const szvim::Editor& e) {
+  const auto at = locate(e);
+  const auto text = szvim::View(e.text());
+  constexpr auto jump = kRows - 2;
+  const size_t top = at.row < jump ? 0 : at.row / jump * jump - 1;
+  const int origin = left + (e.options().line_numbers ? kGutter * cell : 0);
+  const auto ranges = e.SelectionRanges();
+  const auto pattern = e.Highlight();
+  size_t matchEnd = 0, range = 0;
+  Lines lines(e);
+  Line line;
+  for (size_t row = 0; row < top + kRows && lines.next(line); ++row) {
+    if (row < top) continue;
+    int y = body + (row - top) * step;
+    if (!line.column && e.options().line_numbers) {
+      auto num = to_string(line.number);
+      print(origin - cell - pixels(num), y, num);
+    }
+    int x = origin;
+    size_t col = line.column;
+    for (size_t i = line.first; i <= line.end; ++i) {
+      if (i == line.end && !line.final) break;
+      char32_t ch = i == line.end ? ' ' : text[i];
+      const int cells = szvim::Width(ch, col);
+      const int w = std::max(1, cells) * cell;
+      const bool here = e.cursor() == i;
+      while (range < ranges.size() && i >= ranges[range].end) ++range;
+      const bool selected = range < ranges.size() && i >= ranges[range].start;
+      const bool inverse = selected || (here && e.mode() != szvim::Mode::Insert);
+      if (!pattern.empty() && text.substr(i, pattern.size()) == pattern) matchEnd = i + pattern.size();
+      if (selected && ch == '\t') {
+        const auto& r = ranges[range];
+        int a = i == r.start ? r.trim_left * cell : 0;
+        int b = i + 1 == r.end ? r.trim_right * cell : 0;
+        rect(x + a, y - 1, w - a - b, 26);
+      } else if (inverse) {
+        rect(x, y - 1, w, 26);
+      }
+      glyph(x, y, ch, inverse);
+      if (here && e.mode() == szvim::Mode::Insert) rect(x - 1, y, 2, 24);
+      if (i < matchEnd || (here && selected)) rect(x, y + 25, w, 2);
+      col += cells;
+      x += cells * cell;
+    }
+  }
+
+  if (!e.composition().raw.empty()) return compose(e.composition());
+  if (e.mode() == szvim::Mode::Command || e.mode() == szvim::Mode::Search) {
+    auto prompt = e.command();
+    if (e.mode() == szvim::Mode::Search) prompt = (e.backwards() ? U"?" : U"/") + e.search();
+    field(prompt, prompt.size(), 399);
+    print(left, 439, "Enter 确定    Esc 取消");
+    return;
+  }
+  auto status = "行 " + to_string(at.number) + "  列 " + to_string(at.column + 1) + "   " +
+                count(text.size(), szvim::Editor::kMaxText) + " 字符   " + app.scheme() + "  " + app.layout();
+  auto hint = app.notice();
+  if (hint.empty() && app.saveFailed()) hint = "保存失败，修改仍在内存中。请重试或用 :w 新文件名";
+  if (hint.empty() && !e.message().empty()) hint = szvim::Encode(e.message());
+  if (hint.empty() && e.IsVisual()) hint = "y 复制    d 剪切    c 修改    Esc 退出选择";
+  if (hint.empty())
+    hint = e.mode() == szvim::Mode::Normal ? "i 插入    :w 保存    :Te 文稿    F1 / 确认 菜单"
+                                           : "Esc 返回    F2 中英    Ctrl+S 保存    F1 菜单";
+  footer(status, hint);
+}
+
+void Screen::files(const Workspace& app) {
+  if (const auto* prompt = app.prompt()) {
+    row(1, "文件名");
+    field(prompt->text(), prompt->cursor(), body + step * 3);
+    rect(left, body + step * 4, right - left, 1);
+    row(6, "支持 .txt 和 .md，省略扩展名时自动加 .txt");
+    row(8, prompt->english() ? "英文输入" : "中文输入");
+    if (!prompt->composition().raw.empty()) return compose(prompt->composition());
+    return footer(app.notice(), "Enter 确定    F2 中英    Esc 取消");
+  }
+  const size_t first = app.selected() / kRows * kRows;
+  if (app.files().empty()) row(1, "没有文稿，按 n 创建");
+  for (size_t i = first; i < std::min(app.files().size(), first + kRows); ++i)
+    row(i - first, app.files()[i].name, app.selected() == i, to_string(app.files()[i].size) + " B");
+  if (app.page() == Page::Trash) return footer("将所选文稿移入回收站？", "y 确定    其他键取消");
+  footer(app.notice().empty() ? "上下选择    Enter 打开    Esc 返回    F1 菜单" : app.notice(),
+         "n 新建    r 重命名    d 移入回收站    u 恢复");
+}
+
+void Screen::draw(const Workspace& app, bool connected) {
+  const std::string bt = connected ? "已连接" : "未连接";
+  switch (app.page()) {
+    case Page::Editor: {
+      const auto& e = *app.editor();
+      const auto title = (app.saveFailed() ? "! " : app.dirty() ? "* " : "") + app.name();
+      begin(title, std::string(e.ModeName()) + (e.english() ? "  英  " : "  中  ") + bt);
+      editor(app, e);
+      if (!connected && app.notice().empty() && !app.saveFailed() && e.message().empty() &&
+          e.composition().raw.empty()) {
+        rect(left, 439, right - left, 25, false);
+        print(left, 439, "按机身确认键打开菜单，选择“蓝牙键盘”配对");
+      }
+      return;
+    }
+    case Page::Menu:
+      begin("口袋写字机", bt);
+      for (size_t i = 0; i < std::size(Workspace::kMenu); ++i)
+        row(i + 1, Workspace::kMenu[i], i == app.menuIndex());
+      return footer(app.notice(), "上下选择    确认 / Enter 打开    返回 / Esc 取消");
+    case Page::New:
+      begin("新建文稿", bt);
+      break;
+    case Page::Rename:
+      begin("重命名", bt);
+      break;
+    case Page::Trash:
+    case Page::Files:
+      begin("文稿  /Writer", count(app.files().empty() ? 0 : app.selected() + 1, app.files().size()));
+      break;
+    case Page::Suspended:
+      return begin("口袋写字机");
+  }
+  files(app);
+}
+}  // namespace writer
