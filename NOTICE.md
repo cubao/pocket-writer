@@ -14,3 +14,9 @@
 `c77ef90da4ffaa5e5ce35a238e572cc023260d5e`。仅取 `scripts/import_freeink.py` 列出的文件。
 保留 [MIT](licenses/FreeInk-LICENSE)、[Open X4 等上游署名](licenses/FreeInk-NOTICE) 和 [附加署名](licenses/FreeInk-NOTICE.md)。
 分区表和 NimBLE 宏来自 CrossMux。使用其 C3 主机配置，采用 Arduino 预编译核心，未混入自定义核心的控制器链接脚本。
+
+## 嵌入式资源
+
+- `assets/pinyin.bin` 及索引由手自笔录的 `data/naive_pinyin.dict.txt` 生成。上游词典是 [msime-dictionary dict-v2.1.21](https://github.com/metasequoiaime/msime-dictionary/releases/tag/dict-v2.1.21)。[词源、作者和各项许可](https://github.com/metasequoiaime/msime-dictionary/blob/3e20ff03c88643a71a8e8fb70c79a82bd44236f3/NOTICE.md) 沿用上游。设备版筛选 1–6 个基本区汉字的条目，多字保留分数 ≥450 的词，保留禁拼句标记，转换为小端定长记录。
+- 双拼键表由手自笔录的 `naive_pinyin/src/shuangpin.cc` 和 `syllable.cc` 生成，源自水杉 [msime](https://github.com/metasequoiaime/msime) `48939e0bf2341ceb47064ec1306c98088ca91ad8`。键盘布局从手自笔录的 `data/keyboard-layouts.json` 转换。详见 [GPL-3.0 署名](licenses/shouzibilu-NOTICE.md)。
+- `assets/font.bin` 是 Writer Mono 24px 单色点阵，从 Adobe [Source Han Mono SC Regular](https://github.com/adobe-fonts/source-han-mono) `4f24ea1fe8cfd63479ce64b318c78926d194e811` 的 `Regular/OTC/SourceHanMonoSC-Regular.otf` 取子集，拉伸窄字符并量化成一位像素。衍生字体按 [SIL OFL 1.1](licenses/Writer-Mono-OFL.md) 分发。
