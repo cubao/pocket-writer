@@ -10,11 +10,13 @@ if(WRITER_SANITIZE)
 endif()
 
 add_library(writer STATIC
+  core/keyboard.cpp
+  lib/BleKeyboardHost/src/HidKeymap.cpp lib/BleKeyboardHost/src/KeyboardReports.cpp
   core/assets.S core/storage.cpp core/workspace.cpp core/layout.cpp core/screen.cpp
   core/editor/command.cpp core/editor/editor.cpp core/editor/engine.cpp
   core/editor/input.cpp core/editor/motion.cpp core/editor/punctuation.cpp
   core/editor/repeat.cpp core/editor/visual.cpp)
-target_include_directories(writer PUBLIC core core/editor)
+target_include_directories(writer PUBLIC core core/editor lib/BleKeyboardHost/include)
 target_compile_options(writer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic;-fno-exceptions>)
 set(assets "${CMAKE_CURRENT_SOURCE_DIR}/assets")
 set_property(SOURCE core/assets.S PROPERTY COMPILE_DEFINITIONS
@@ -31,7 +33,7 @@ target_include_directories(host_files PUBLIC host)
 target_link_libraries(host_files PUBLIC writer)
 
 enable_testing()
-add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp tests/storage_test.cpp tests/workspace_test.cpp tests/screen_test.cpp)
+add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp tests/storage_test.cpp tests/workspace_test.cpp tests/screen_test.cpp tests/keyboard_test.cpp)
 target_link_libraries(writer_tests PRIVATE host_files)
 add_test(NAME writer COMMAND writer_tests)
 

@@ -18,7 +18,8 @@ FILES = {
         src/driver/Ssd1677Driver.* src/driver/Uc8179Driver.* src/driver/Uc8279X4Driver.*
         src/lut/Ssd1677Luts.h src/lut/UltraChipDirectGrayLuts.h src/lut/Uc8279X3Luts.h src/lut/X4Pro*.h
     """,
-    "network/BleKeyboardHost": "include/BleKeyboardHost.h src/*.cpp src/HidKeymap.h",
+    # BleKeyboardHost itself is a keyboard-only local port. Keep our host & report queue.
+    "network/BleKeyboardHost": "src/HidKeymap.cpp src/HidKeymap.h",
 }
 
 
@@ -36,7 +37,8 @@ def main(sdk):
         copy(sdk / filename, ROOT / "licenses" / ("FreeInk-" + filename))
     for lib, patterns in FILES.items():
         base = sdk / "libs" / lib
-        for pattern in ["library.json", *patterns.split()]:
+        metadata = [] if base.name == "BleKeyboardHost" else ["library.json"]
+        for pattern in [*metadata, *patterns.split()]:
             sources = sorted(base.glob(pattern))
             if not sources:
                 sys.exit(f"Missing {base / pattern}")
