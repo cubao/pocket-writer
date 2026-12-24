@@ -77,3 +77,28 @@ TEST(screen, framebuffer_and_cursor_limits) {
   screen.row(0, std::string(600, 'x'), true, std::string(1000, 'y'));
   ASSERT(!buf.front() && !buf.back());
 }
+
+TEST(screen, preedit_surfaces_veto_and_input_limit) {
+  test::Fixture f;
+  Workspace app(f.docs);
+  app.start();
+  std::array<uint8_t, Screen::bytes> pixels;
+  Screen screen(pixels.data());
+  auto banner = [&]() {
+    screen.draw(app, true);
+    return pixels[355 * 100 + 2] == 0;
+  };
+  for (auto key : {"i", "n", "i", "h", "a", "o"}) app.key(key, 1);
+  ASSERT(!banner());
+  ASSERT_EQ(pixels[414 * 100 + 2], 0u);
+  app.request(Action::Sleep);
+  ASSERT(banner());
+  ASSERT_EQ(app.takeAction(), Action::None);
+  ASSERT_EQ(app.editor()->composition().raw, "nihao");
+  app.key("Escape", 2);
+  ASSERT(!banner());
+  for (size_t i = 0; i < szvim::Engine::kMaxInput; ++i) app.key("a", 3);
+  ASSERT(banner());
+  app.key("Backspace", 4);
+  ASSERT(!banner());
+}

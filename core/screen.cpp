@@ -130,10 +130,21 @@ void Screen::field(szvim::View text, size_t cursor, int y) {
   rect(left + std::min(visible, kColumns - 1) * cell - 1, y, 2, 24);
 }
 
-void Screen::compose(const szvim::Composition& c) {
+void Screen::compose(const szvim::Composition& c, std::string_view notice) {
   constexpr int y = 389;
+  if (notice.empty() && c.raw.size() == szvim::Engine::kMaxInput)
+    notice = "拼音已达上限，请先选词或按 Enter 保留字母";
+  if (!notice.empty()) {
+    rect(left, divider - 31, right - left, 29);
+    print(left + cell, divider - 29, notice, right - cell, true);
+  }
   print(left, y, c.raw);
   rect(left + c.caret * cell - 1, y + 1, 2, 23);
+  // Separate syllables without inserting extra characters into the caret offsets.
+  const auto& parts = c.split.boundaries;
+  if (parts.size() > 2)
+    for (size_t i = 1; i < parts.size(); ++i)
+      rect(left + parts[i - 1] * cell, y + 25, (parts[i] - parts[i - 1]) * cell - 3, 1);
   auto paging = count(c.page + 1, c.pages()) + "  [ ]";
   print(right - pixels(paging), y, paging);
   if (c.candidates.empty()) {
@@ -209,7 +220,7 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
     }
   }
 
-  if (!e.composition().raw.empty()) return compose(e.composition());
+  if (!e.composition().raw.empty()) return compose(e.composition(), app.notice());
   if (e.mode() == szvim::Mode::Command || e.mode() == szvim::Mode::Search) {
     auto prompt = e.command();
     if (e.mode() == szvim::Mode::Search) prompt = (e.backwards() ? U"?" : U"/") + e.search();
@@ -236,7 +247,7 @@ void Screen::files(const Workspace& app) {
     rect(left, body + step * 4, right - left, 1);
     row(6, "支持 .txt 和 .md，省略扩展名时自动加 .txt");
     row(8, prompt->english() ? "英文输入" : "中文输入");
-    if (!prompt->composition().raw.empty()) return compose(prompt->composition());
+    if (!prompt->composition().raw.empty()) return compose(prompt->composition(), app.notice());
     return footer(app.notice(), "Enter 确定    F2 中英    Esc 取消");
   }
   const size_t first = app.selected() / kRows * kRows;
@@ -259,7 +270,7 @@ void Screen::draw(const Workspace& app, bool connected) {
       if (!connected && app.notice().empty() && !app.saveFailed() && e.message().empty() &&
           e.composition().raw.empty()) {
         rect(left, 439, right - left, 25, false);
-        print(left, 439, "按机身确认键打开菜单，选择“蓝牙键盘”配对");
+        print(left, 439, "机身右键 配对键盘    左键 文稿    确认 菜单");
       }
       return;
     }

@@ -399,7 +399,7 @@ void Workspace::key(const std::string& key, uint32_t now) {
   }
   if (page_ == Page::Files) return filesKey(key);
   if (key == "Ctrl+S") {
-    if (save()) notice_ = "已保存";
+    if (save()) notice_ = editor_->composition().raw.empty() ? "已保存" : "已保存正文，拼音尚未上屏";
     return;
   }
   if (key == "Ctrl+O") return browse();
