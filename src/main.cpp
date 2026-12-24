@@ -1,17 +1,134 @@
 #include <Arduino.h>
-#include <BleKeyboardHost.h>
 #include <BoardConfig.h>
-#include <FreeInkDisplay.h>
 #include <InputManager.h>
 #include <PowerManager.h>
+#include <Preferences.h>
 #include <SDCardManager.h>
 #include <SPI.h>
 #include <XteinkDetect.h>
+#include <driver/gpio.h>
+
+#include "device.h"
+#include "sd_files.h"
+#include "x4_panel.h"
 
 namespace {
+using namespace writer;
 constexpr auto pins = BoardConfig::XTEINK_X4.display;
-freeink::FreeInkDisplay panel(pins.sclk, pins.mosi, pins.cs, pins.dc, pins.rst, pins.busy);
+constexpr auto latch = static_cast<gpio_num_t>(BoardConfig::XTEINK_X4.power.latch0);
+constexpr uint32_t holdMs = 1200;
 InputManager buttons;
+SdFiles files;
+Documents docs(files);
+Device device(docs);
+bool mounted = false, displayReady = false;
+bool ignorePower = true, slept = false;
+std::string lastFile, lastScheme, lastLayout;
+Device::Mode lastMode = Device::Mode::Writing;
+uint32_t checked = 0;
+
+void memory(const char* event) {
+  Serial.printf("[X4] %s heap=%u largest=%u minimum=%u stack=%u\n", event, ESP.getFreeHeap(),
+                ESP.getMaxAllocHeap(), ESP.getMinFreeHeap(),
+                static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+}
+
+void remember() {
+  const auto& app = device.app();
+  if (lastFile == app.name() && lastScheme == app.scheme() && lastLayout == app.layout()) return;
+  Preferences prefs;
+  if (!prefs.begin("pocket-writer", false)) return;
+  auto store = [&](const char* key, std::string& old, const std::string& value) {
+    if (old != value && prefs.putString(key, value.c_str())) old = value;
+  };
+  store("last", lastFile, app.name());
+  store("ime", lastScheme, app.scheme());
+  store("layout", lastLayout, app.layout());
+  prefs.end();
+}
+
+void mount() {
+  mounted = files.begin();
+  if (!mounted) {
+    auto s = panel::acquire();
+    s.begin("口袋写字机", "存储卡不可用");
+    s.row(3, "请检查 microSD 卡和 /Writer 目录。");
+    s.row(5, "请使用 FAT32 或 exFAT 格式的存储卡。");
+    s.footer("按确认键重试", "长按电源键休眠");
+    panel::present(true);
+    return;
+  }
+  Preferences prefs;
+  if (prefs.begin("pocket-writer", false)) {
+    lastFile = prefs.getString("last", "").c_str();
+    lastScheme = prefs.getString("ime", "full").c_str();
+    lastLayout = prefs.getString("layout", "qwerty").c_str();
+    prefs.end();
+  }
+  device.begin(lastFile, lastScheme, lastLayout);
+  memory("writing");
+}
+
+void sleepDevice() {
+  using Power = freeink::PowerManager;
+  if (!Power::armPowerButtonWakeup()) {
+    if (mounted) device.sleepFailed();
+    return;
+  }
+  if (mounted) {
+    remember();
+    auto screen = panel::acquire();
+    device.paint(screen);
+    panel::present(true);
+  } else if (displayReady) {
+    auto screen = panel::acquire();
+    screen.begin("口袋写字机");
+    screen.row(5, "按电源键唤醒");
+    panel::present(true);
+  }
+  Power::waitForPowerButtonRelease();
+  if (displayReady) panel::sleep();
+  SdMan.shutdown();
+  SPI.end();
+  Serial.flush();
+  Serial.end();
+  // Match CrossMux's C3 Xteink battery-latch shutdown after all card I/O.
+  gpio_hold_dis(latch);
+  gpio_set_direction(latch, GPIO_MODE_OUTPUT);
+  gpio_set_level(latch, 0);
+  gpio_hold_en(latch);
+  Power::powerDownRailsForSleep();
+  Power::deepSleep();
+}
+
+void input(uint32_t now) {
+  buttons.update();
+  using I = InputManager;
+  // Ignore the power press used to boot or wake. A long hold fires once.
+  if (ignorePower) {
+    if (!buttons.isPressed(I::BTN_POWER) && !buttons.isDebouncePending()) ignorePower = false;
+  } else if (buttons.isPressed(I::BTN_POWER) && buttons.getPowerButtonHeldTime() >= holdMs && !slept) {
+    slept = true;
+    if (mounted)
+      device.button(Button::Sleep, now);
+    else
+      sleepDevice();
+  } else if (buttons.wasReleased(I::BTN_POWER)) {
+    if (mounted && !slept)
+      device.button(buttons.getPowerButtonHeldTime() >= holdMs ? Button::Sleep : Button::Menu, now);
+    slept = false;
+  }
+  if (!mounted) {
+    if (displayReady && buttons.wasPressed(I::BTN_CONFIRM)) mount();
+    return;
+  }
+  constexpr Button actions[] = {Button::Back,  Button::Confirm, Button::Left,
+                                Button::Right, Button::Up,      Button::Down};
+  static_assert(I::BTN_BACK == 0 && I::BTN_CONFIRM == 1 && I::BTN_LEFT == 2 && I::BTN_RIGHT == 3 &&
+                I::BTN_UP == 4 && I::BTN_DOWN == 5);
+  for (size_t i = 0; i < std::size(actions); ++i)
+    if (buttons.wasPressed(i)) device.button(actions[i], now);
+}
 }  // namespace
 
 void setup() {
@@ -20,16 +137,36 @@ void setup() {
   freeink::applyXteinkDisplayController();
   SPI.begin(pins.sclk, BoardConfig::ACTIVE.sd.miso, pins.mosi, pins.cs);
   buttons.begin();
-  const bool mounted = SdMan.begin();
-  panel.begin();
-  Serial.printf("[X4] panel=%s sd=%d heap=%u\n", panel.getControllerName(), mounted, ESP.getFreeHeap());
-  if (mounted && BleKbd.begin("Pocket Writer")) {
-    BleKbd.armBondedReconnect(freeink::PickPolicy::First, nullptr);
-  }
+  displayReady = writer::panel::begin();
+  memory("panel");
+  if (displayReady)
+    mount();
+  else
+    Serial.println("[X4] no 800x480 framebuffer");
 }
 
 void loop() {
-  buttons.update();
-  BleKbd.poll();
-  delay(5);
+  using namespace writer;
+  const auto now = millis();
+  input(now);
+  if (!mounted) {
+    delay(10);
+    return;
+  }
+  device.tick(now);
+  if (device.mode() == Device::Mode::Sleep) {
+    sleepDevice();
+    return;
+  }
+  if (lastMode != device.mode() || now - checked >= 5000) {
+    if (lastMode != device.mode()) memory(device.mode() == Device::Mode::Sharing ? "wifi" : "transition");
+    lastMode = device.mode();
+    checked = now;
+    remember();
+  }
+  if (!panel::busy() && device.changed()) {
+    auto screen = panel::acquire();
+    panel::present(device.paint(screen));
+  }
+  delay(device.mode() == Device::Mode::Sharing ? 2 : 5);
 }

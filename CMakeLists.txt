@@ -35,7 +35,11 @@ target_include_directories(host_files PUBLIC host)
 target_link_libraries(host_files PUBLIC writer)
 
 enable_testing()
-add_executable(writer_tests tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp tests/storage_test.cpp tests/workspace_test.cpp tests/screen_test.cpp tests/keyboard_test.cpp)
+add_executable(writer_tests
+  tests/test_main.cpp tests/editor_test.cpp tests/pinyin_test.cpp tests/limits_test.cpp
+  tests/storage_test.cpp tests/workspace_test.cpp tests/screen_test.cpp tests/keyboard_test.cpp
+  tests/device_test.cpp src/device.cpp src/keyboard_panel.cpp)
+target_include_directories(writer_tests PRIVATE src)
 target_link_libraries(writer_tests PRIVATE host_files)
 add_test(NAME writer COMMAND writer_tests)
 

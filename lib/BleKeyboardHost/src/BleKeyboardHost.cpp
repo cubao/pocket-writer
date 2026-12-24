@@ -839,7 +839,8 @@ void BleKeyboardHost::disconnect() {
   clearReconnectPlansLocked();
   portEXIT_CRITICAL(&g_mux);
   if (bondedScan) stopScan();
-  if (g_client && g_client->isConnected()) g_client->disconnect();
+  if (g_connecting) cancelPendingConnect();
+  else if (g_client && g_client->isConnected()) g_client->disconnect();
 }
 
 // --- Pairings ----------------------------------------------------------------
