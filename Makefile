@@ -1,5 +1,6 @@
-.PHONY: test sanitize firmware card-test
+.PHONY: test sanitize firmware image-check card-test
 BUILD ?= build/host
+PYTHON ?= python3
 PIO ?= $(if $(wildcard .venv/bin/pio),.venv/bin/pio,pio)
 
 test:
@@ -12,6 +13,10 @@ sanitize:
 
 firmware:
 	$(PIO) run -e x4
+	$(MAKE) image-check
+
+image-check:
+	$(PYTHON) scripts/check_firmware.py
 
 card-test:
 	cmake -S . -B build/card -DWRITER_CARD_TESTS=ON -DWRITER_SANITIZE=ON
