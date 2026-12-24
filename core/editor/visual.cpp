@@ -193,12 +193,14 @@ void Editor::ReplaceVisual(char32_t c) {
   if (mode_ == Mode::VisualBlock && !ExpandEdges(ranges, 'r')) return;
   for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) {
     auto row = View(text_).substr(it->start, it->end - it->start);
+    if (row.size() > kMaxChange) return Reject();
     Text value;
     if (mode_ == Mode::VisualBlock) {
       // Fill the selected cells, including whole tabs and wide characters.
       // A wide replacement may leave one cell at the right edge.
       const size_t col = Column(it->start), cells = Cells(row, col);
       const size_t width = std::max<size_t>(1, Width(c, col));
+      if (cells / width + cells % width > kMaxChange) return Reject();
       value.assign(cells / width, c);
       value.append(cells % width, ' ');
     } else {
@@ -255,10 +257,13 @@ void Editor::FinishBlockInsert() {
     }
     return;
   }
-  Text value = text_.substr(insertion.start, pos_ - insertion.start);
+  const size_t length = pos_ - insertion.start;
+  if (!insertion.targets.empty() && length > kMaxChange) return Reject();
   for (auto it = insertion.targets.rbegin(); it != insertion.targets.rend(); ++it) {
-    size_t at = it->first + value.size();
-    if (!Replace({at, at}, Text(it->second, ' ') + value)) return;
+    size_t at = it->first + length;
+    Text copy(it->second, ' ');
+    copy.append(text_, insertion.start, length);
+    if (!Replace({at, at}, copy)) return;
   }
   if (!insertion.change) pos_ = insertion.origin;
 }
@@ -271,6 +276,9 @@ void Editor::OperateBlock(char32_t op, Block block) {
   mode_ = Mode::Normal;
   if (op != 'y' && !ExpandEdges(block.rows, op)) return;
   if (op == 'y' || op == 'c' || op == 'd') {
+    size_t size = 0;
+    for (auto r : block.rows) size += r.end - r.start;
+    if (size > kMaxChange) return Reject();
     register_.clear();
     linewise_ = false;
     block_register_.clear();
@@ -322,6 +330,7 @@ void Editor::PasteBlock(Block block, std::optional<View> paste) {
   }
   std::vector<Text> rows;
   while (!value.empty()) {
+    if (rows.size() == kMaxBlockRows) return Reject();
     auto end = value.find('\n');
     rows.emplace_back(value.substr(0, end));
     if (end == View::npos) break;
@@ -331,6 +340,8 @@ void Editor::PasteBlock(Block block, std::optional<View> paste) {
 }
 
 void Editor::PutBlock(size_t line, size_t col, const std::vector<Text>& rows, size_t width) {
+  if (col > kMaxBlockColumn + 4 || width > kMaxBlockColumn + 4 || rows.size() > kMaxBlockRows)
+    return Reject();
   size_t first = line;
   for (size_t n = 0; n < rows.size(); ++n) {
     auto at = AtColumn(line, col);

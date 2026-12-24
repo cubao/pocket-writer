@@ -42,6 +42,8 @@ void Editor::Configure(Options opts) {
 }
 
 void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backwards) {
+  rejected_ = false;
+  removedThisKey_ = changesThisKey_ = 0;
   CancelComposition();
   inserting_.reset();
   block_insert_.reset();
@@ -54,7 +56,11 @@ void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backw
   if (text && *text != text_) {
     last_area_.reset();
     last_change_.reset();
-    Replace({0, text_.size()}, *text);
+    if (!Replace({0, text_.size()}, *text)) {
+      FinishKey(revision_, pos_);
+      return;
+    }
+    TrimHistory();
     grouping_ = false;
     highlight_ = false;
   }
@@ -75,11 +81,14 @@ void Editor::Sync(std::optional<Text> text, size_t start, size_t end, bool backw
 
 bool Editor::Replace(Range r, View value) {
   if (rejected_ || r.start > r.end || r.end > text_.size() ||
+      r.end - r.start > kMaxChange - removedThisKey_ || changesThisKey_ >= 3 * kMaxBlockRows ||
       value.size() > kMaxText - (text_.size() - (r.end - r.start))) {
     Reject();
     return false;
   }
   if (r.start == r.end && value.empty()) return true;
+  removedThisKey_ += r.end - r.start;
+  ++changesThisKey_;
   if (inserting_ && r.start < insert_start_) {
     inserting_->erase_left += insert_start_ - r.start;
     insert_start_ = r.start;
@@ -129,6 +138,14 @@ void Editor::Insert(View value) {
 
 void Editor::Paste(View text) {
   if (text.empty()) return;
+  const auto before = revision_, start = pos_;
+  rejected_ = false;
+  removedThisKey_ = changesThisKey_ = 0;
+  PasteInternal(text);
+  FinishKey(before, start);
+}
+
+void Editor::PasteInternal(View text) {
   if (mode_ == Mode::Command) {
     if (text.find_first_of(U"\r\n") == View::npos && command_.size() + text.size() <= kMaxPrompt) command_ += text;
     return;
@@ -203,19 +220,26 @@ void Editor::TrimHistory() {
     bytes += group.edits.capacity() * sizeof(Edit);
     for (auto& edit : group.edits) bytes += edit.removed.size() * sizeof(char32_t);
   }
-  while (bytes > 8192 && !undo_.empty()) {
+  // Always retain the last atomic change. A particularly fragmented block
+  // can fill its budget on its own. Start a new group on the following key.
+  while (bytes > 8192 && undo_.size() > 1) {
     const auto& group = undo_.front();
     bytes -= group.edits.capacity() * sizeof(Edit);
     for (auto& edit : group.edits) bytes -= edit.removed.size() * sizeof(char32_t);
     undo_.pop_front();
   }
-  if (undo_.empty()) grouping_ = false;
+  if (bytes > 8192) grouping_ = false;
 }
 
 void Editor::Key(const std::string& key, Engine& engine) {
   const auto before = revision_, start = pos_;
   rejected_ = false;
+  removedThisKey_ = changesThisKey_ = 0;
   Dispatch(key, engine);
+  FinishKey(before, start);
+}
+
+void Editor::FinishKey(size_t before, size_t start) {
   if (mode_ == Mode::VisualBlock && !BlockFits()) Reject();
   if (rejected_) {
     // Roll back every splice of this key (including a multi-row paste), but
@@ -230,7 +254,7 @@ void Editor::Key(const std::string& key, Engine& engine) {
     }
     pos_ = Clamp(start);
     CancelComposition();
-    mode_ = Mode::Normal;
+    mode_ = options_.vim ? Mode::Normal : Mode::Insert;
     grouping_ = comma_ = false;
     op_ = waiting_ = 0;
     selection_end_ = 0;
@@ -298,9 +322,14 @@ void Editor::StartInsert(char32_t cmd) {
 // Re-encode only the whitespace changed by > or <. Preserve a 4-cell
 // shift even when the left edge of a rectangle isn't a tab stop.
 Text Editor::ShiftIndent(size_t& start, size_t column, bool right) {
+  const auto first = start;
   size_t end = column;
   while (start < text_.size() && (text_[start] == ' ' || text_[start] == '\t'))
     end += Width(text_[start++], end);
+  if (start - first > kMaxChange) {
+    Reject();
+    return {};
+  }
   if (right)
     end += kShiftWidth;
   else
@@ -312,7 +341,7 @@ Text Editor::ShiftIndent(size_t& start, size_t column, bool right) {
       column += Width('\t', column);
     }
   }
-  if (end - column > kMaxText) {
+  if (indent.size() + end - column > kMaxChange) {
     Reject();
     return {};
   }
@@ -325,22 +354,23 @@ void Editor::Operate(char32_t op, Range r, bool linewise) {
   // line consumes its preceding newline instead. cc leaves an empty line.
   mode_ = Mode::Normal;
   if (op == '>' || op == '<') {
-    size_t a = Start(r.start);
-    size_t b = End(!linewise && r.end > r.start ? r.end - 1 : r.end);
-    Text result;
-    for (size_t i = a; i <= b;) {
-      size_t end = End(i);
-      if (end > i) result += ShiftIndent(i, 0, op == '>');
-      if (result.size() + end - i > kMaxText) return Reject();
-      result.append(text_, i, end - i);
-      if (end == b) break;
-      result += '\n';
-      i = end + 1;
+    // Change only the indentation. Whole-paragraph copies would require
+    // two additional document-sized allocations on the C3.
+    const size_t a = Start(r.start);
+    size_t line = Start(!linewise && r.end > r.start ? r.end - 1 : r.end);
+    for (;;) {
+      if (line < End(line)) {
+        auto end = line;
+        auto indent = ShiftIndent(end, 0, op == '>');
+        if (!Replace({line, end}, indent)) return;
+      }
+      if (line <= a) break;
+      line = Start(line - 1);
     }
-    Replace({a, b}, result);
     pos_ = Clamp(First(a));
     return;
   }
+  if (r.end - r.start > kMaxChange) return Reject();
   block_register_.clear();
   register_ = text_.substr(r.start, r.end - r.start);
   linewise_ = linewise;

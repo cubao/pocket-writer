@@ -67,9 +67,15 @@ void Editor::Choose(size_t index, Engine& engine) {
     ++commits_;
     auto raw = std::string_view(c.raw).substr(0, item.consumed);
     if (index) engine.LearnWord(raw, item.text);
-    learned_key_ += raw;
-    learned_text_ += value;
-    ++parts_;
+    // Repeated prefix choices can keep the same preedit alive indefinitely.
+    // Stop collecting as soon as the session dictionary cannot store it.
+    if (parts_ >= 0 && learned_key_.size() + raw.size() <= 24 && learned_text_.size() + value.size() <= 8) {
+      learned_key_ += raw;
+      learned_text_ += value;
+      ++parts_;
+    } else {
+      parts_ = -1;
+    }
   }
   Insert(value);
   c.raw.erase(0, item.consumed);

@@ -56,3 +56,67 @@ TEST(limits, insertion_and_backspace_coalescing_preserves_undo) {
   e.Key("u", engine);
   ASSERT_EQ(e.text(), U"中文 English");
 }
+
+TEST(limits, large_operators_preserve_original_and_allow_small_follow_up_edits) {
+  Engine engine;
+  Text paragraph(Editor::kMaxText, U'字');
+  Editor editor(paragraph, true);
+  for (auto key : {"d", "G", "V", "G", "r", "x", "y", "y"}) editor.Key(key, engine);
+  ASSERT_EQ(editor.text(), paragraph);
+  ASSERT_EQ(editor.revision(), 0u);
+  ASSERT(!editor.message().empty());
+  for (auto key : {"x", "p", "u", "u"}) editor.Key(key, engine);
+  ASSERT_EQ(editor.text(), paragraph);
+
+  Text chunk(Editor::kMaxChange, U'甲');
+  Editor cut(chunk, true);
+  cut.Key("d", engine);
+  cut.Key("d", engine);
+  ASSERT(cut.text().empty());
+  cut.Key("u", engine);
+  ASSERT_EQ(cut.text(), chunk);
+}
+
+TEST(limits, indent_changes_only_whitespace_and_rolls_back_excessive_fanout) {
+  Engine engine;
+  Text original(5500, U'x');
+  original += U"\n中\n\nlast";
+  Editor editor(original, true);
+  for (auto k : {">", "G"}) editor.Key(k, engine);
+  ASSERT_EQ(editor.text(), U"    " + Text(5500, U'x') + U"\n    中\n\n    last");
+  editor.Key("u", engine);
+  ASSERT_EQ(editor.text(), original);
+
+  Text many;
+  for (size_t n = 0; n < 200; ++n) many += U"line\n";
+  Editor all(many, true);
+  for (auto k : {">", "G"}) all.Key(k, engine);
+  ASSERT_EQ(all.text(), many);
+  ASSERT_EQ(all.revision(), 0u);
+  ASSERT(!all.message().empty());
+}
+
+TEST(limits, multiline_register_cannot_expand_to_unbounded_block_rows) {
+  Engine engine;
+  Text many;
+  for (size_t n = 0; n < 1000; ++n) many += U"\n";
+  many += U"abc";
+  Editor e(many, true);
+  for (auto k : {"y", "G", "G", "Ctrl+V", "p"}) e.Key(k, engine);
+  ASSERT_EQ(e.text(), many);
+  ASSERT_EQ(e.revision(), 0u);
+  ASSERT(!e.message().empty());
+}
+
+TEST(limits, failed_paste_does_not_leave_a_partially_deleted_block) {
+  Engine engine;
+  Editor e(U"abc\ndef", true);
+  for (auto key : {"Ctrl+V", "j", "l"}) e.Key(key, engine);
+  e.Paste(Text(1000, '\n'));
+  ASSERT_EQ(e.text(), U"abc\ndef");
+  ASSERT_EQ(e.revision(), 0u);
+  ASSERT(!e.message().empty());
+  e.Key("x", engine);
+  e.Key("u", engine);
+  ASSERT_EQ(e.text(), U"abc\ndef");
+}

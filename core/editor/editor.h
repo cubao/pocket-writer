@@ -48,6 +48,8 @@ struct Composition {
 class Editor {
  public:
   static constexpr size_t kMaxText = 6144;
+  // A cut can coexist with its undo record, the open text and the SD buffer.
+  static constexpr size_t kMaxChange = 1536;
   static constexpr size_t kMaxPrompt = 96;
   static constexpr size_t kMaxBlockRows = 32;
   static constexpr size_t kMaxBlockColumn = 256;
@@ -121,8 +123,11 @@ class Editor {
   std::deque<Undo> undo_;
   bool grouping_ = false;
   bool rejected_ = false;
+  size_t removedThisKey_ = 0, changesThisKey_ = 0;
   bool Replace(Range range, View value);
   void Dispatch(const std::string& key, Engine& engine);
+  void PasteInternal(View text);
+  void FinishKey(size_t before, size_t start);
   void TrimHistory();
   bool BlockFits() const;
   void Reject() { rejected_ = true; }
