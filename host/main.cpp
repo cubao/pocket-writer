@@ -4,11 +4,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <random>
 #include <stdexcept>
 #include <thread>
 
 #include "host_files.h"
+#include "local_radios.h"
 #include "screen.h"
 #include "sync_server.h"
 
@@ -27,10 +27,7 @@ int serve(Documents& docs, const std::string& value) {
   const char* env = std::getenv("WRITER_TOKEN");
   std::string token = env ? env : "";
   bool generate = token.empty();
-  if (generate) {
-    std::random_device random;
-    for (int i = 0; i < 12; ++i) token += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[random() % 32];
-  }
+  if (generate) token = host::randomToken();
   SyncServer server(docs);
   if (!server.start(port, token, milliseconds())) throw std::runtime_error("Cannot start local server");
   std::cout << "http://127.0.0.1:" << server.port() << std::endl;

@@ -1,128 +1,14 @@
 #include "device.h"
 
-#include <KeyboardReports.h>
-
 #include <array>
-#include <cstring>
+#include <cstdio>
 
 #include "fixtures.h"
+#include "local_radios.h"
 #include "test_framework.h"
 
-// Replace only radio I/O. These tests run the firmware's actual button,
-// pairing, editor, autosave, screen and mode-transition code.
-namespace {
-struct Radios {
-  int delayedBleStops = 0, delayedWifiStops = 0;
-  bool wifi = false, bt = false, failWifiStart = false;
-  std::string peer;
-  freeink::KeyboardReports reports;
-} radios;
-}  // namespace
-
-namespace freeink {
-BleKeyboardHost& BleKeyboardHost::getInstance() {
-  static BleKeyboardHost instance;
-  return instance;
-}
-bool BleKeyboardHost::begin(const char*) {
-  ASSERT(!radios.wifi);
-  begun_ = radios.bt = true;
-  connected_ = false;
-  connecting_ = false;
-  scanning_ = false;
-  pairingPasskeyReady_ = false;
-  deviceCount_ = bondCount_ = 0;
-  return true;
-}
-bool BleKeyboardHost::end(uint32_t) {
-  if (radios.delayedBleStops-- > 0) return false;
-  begun_ = radios.bt = false;
-  connected_ = false;
-  return true;
-}
-void BleKeyboardHost::poll() {
-}
-bool BleKeyboardHost::popKey(KeyEvent& out) {
-  return radios.reports.pop(out, 0);
-}
-bool BleKeyboardHost::takeOverflow() {
-  return radios.reports.takeOverflow();
-}
-bool BleKeyboardHost::armBondedReconnect(PickPolicy, const char*) {
-  return true;
-}
-void BleKeyboardHost::startScan(uint32_t) {
-  scanning_ = true;
-}
-void BleKeyboardHost::stopScan() {
-  scanning_ = false;
-}
-bool BleKeyboardHost::connect(const char* addr) {
-  radios.peer = addr;
-  connecting_ = true;
-  return true;
-}
-void BleKeyboardHost::disconnect() {
-  connected_ = false;
-  connecting_ = false;
-}
-void BleKeyboardHost::forget(const char*) {
-}
-void BleKeyboardHost::releaseScanResults() {
-  deviceCount_ = 0;
-}
-const DiscoveredDevice& BleKeyboardHost::device(uint8_t i) const {
-  return devices_[i];
-}
-const PairedHidDevice& BleKeyboardHost::paired(uint8_t i) const {
-  return bonds_[i];
-}
-bool BleKeyboardHost::takeConnectFailure(char*, size_t) {
-  return false;
-}
-bool BleKeyboardHost::takePairingPasskey(uint32_t& out) {
-  if (!pairingPasskeyReady_) return false;
-  out = pairingPasskey_;
-  pairingPasskeyReady_ = false;
-  return true;
-}
-void BleKeyboardHost::onPairingPasskey(uint32_t code) {
-  pairingPasskey_ = code;
-  pairingPasskeyReady_ = true;
-}
-void BleKeyboardHost::onScanResultIngest(const char* addr, const char* name, int, uint8_t, bool hid,
-                                         bool can) {
-  auto& d = devices_[deviceCount_++];
-  d.hid = hid;
-  d.connectable = can;
-  std::snprintf(d.name, sizeof(d.name), "%s", name);
-  std::snprintf(d.addr, sizeof(d.addr), "%s", addr);
-}
-void BleKeyboardHost::onLinkUp(const char* addr, const char*, uint8_t) {
-  std::snprintf(connAddr_, sizeof(connAddr_), "%s", addr);
-  connecting_ = false;
-  connected_ = true;
-}
-}  // namespace freeink
-
 namespace writer {
-bool Hotspot::begin() {
-  ASSERT(!radios.bt);
-  radios.wifi = true;
-  return !radios.failWifiStart;
-}
-bool Hotspot::end() {
-  if (radios.delayedWifiStops-- > 0) return false;
-  radios.wifi = false;
-  return true;
-}
-bool Hotspot::poll(uint32_t) {
-  return false;
-}
-void Hotspot::draw(Screen& s) const {
-  s.begin("Wi-Fi");
-}
-
+using host::radios;
 namespace {
 using M = Device::Mode;
 struct X4 : test::Fixture {
