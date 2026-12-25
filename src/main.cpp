@@ -7,7 +7,10 @@
 #include <SPI.h>
 #include <XteinkDetect.h>
 #include <driver/gpio.h>
+#include <esp_app_desc.h>
 #include <esp_system.h>
+
+#include <cstring>
 
 #include "boot_recovery.h"
 #include "device.h"
@@ -23,6 +26,8 @@ InputManager buttons;
 SdFiles files;
 Documents docs(files);
 Device device(docs);
+Trial trial = Trial::Normal;
+TrialButtons trialButtons;
 bool mounted = false, displayReady = false;
 bool ignorePower = true, slept = false, wasConnected = false;
 std::string lastFile, lastScheme, lastLayout;
@@ -34,6 +39,48 @@ void memory(const char* event) {
   Serial.printf("[X4] %s heap=%u largest=%u minimum=%u stack=%u\n", event, ESP.getFreeHeap(),
                 ESP.getMaxAllocHeap(), ESP.getMinFreeHeap(),
                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+}
+
+bool acceptedBuild() {
+  Preferences prefs;
+  if (!prefs.begin("pocket-writer", true)) return false;
+  const auto& build = esp_app_get_description()->app_elf_sha256;
+  uint8_t saved[sizeof(build)]{};
+  const bool match = prefs.getBytesLength("accepted") == sizeof(saved) &&
+                     prefs.getBytes("accepted", saved, sizeof(saved)) == sizeof(saved) &&
+                     std::memcmp(build, saved, sizeof(saved)) == 0;
+  prefs.end();
+  return match;
+}
+
+void showTrial(bool retry = false) {
+  auto screen = panel::acquire();
+  screen.begin("口袋写字机", "首次启动");
+  screen.row(2, retry ? "无法保存启动选择，请重试或返回。" : "存储卡已就绪。是否保留写字机？");
+  screen.row(5, "确认前重启将回到 CrossPoint。");
+  screen.row(7, "以后切回：按住返回和上翻开机，");
+  screen.row(8, "保持约 2 秒后松开所有按键。");
+  screen.footer("返回  回到 CrossPoint", "确认  保留写字机");
+  panel::present(true);
+}
+
+void trialInput() {
+  const auto choice = trialButtons.poll(buttons);
+  if (choice == Choice::Return) {
+    panel::finish();
+    SdMan.shutdown();
+    esp_restart();
+  }
+  if (choice != Choice::Keep) return;
+  if (!keepWriter()) return showTrial(true);
+  trial = Trial::Normal;
+  // A missing marker only repeats the confirmation page on the next boot.
+  const auto& build = esp_app_get_description()->app_elf_sha256;
+  Preferences prefs;
+  if (prefs.begin("pocket-writer", false)) {
+    prefs.putBytes("accepted", build, sizeof(build));
+    prefs.end();
+  }
 }
 
 void remember(bool sleeping = false) {
@@ -79,6 +126,7 @@ void mount() {
   }
   device.begin(lastFile, lastScheme, lastLayout, lastCursor);
   memory("writing");
+  if (trial == Trial::Armed) showTrial();
 }
 
 void sleepDevice() {
@@ -149,12 +197,13 @@ void setup() {
   buttons.begin();
   const auto recovery = writer::selectRecovery(buttons);
   if (recovery == writer::Recovery::Selected) esp_restart();
+  trial = writer::armFirstBoot(acceptedBuild());
   freeink::applyXteinkDisplayController();
   SPI.begin(pins.sclk, BoardConfig::ACTIVE.sd.miso, pins.mosi, pins.cs);
   displayReady = writer::panel::begin();
   memory("panel");
   if (displayReady) {
-    if (recovery == writer::Recovery::Unavailable) {
+    if (recovery == writer::Recovery::Unavailable || trial == writer::Trial::Unavailable) {
       Serial.println("[X4] recovery unavailable");
       auto screen = writer::panel::acquire();
       screen.begin("口袋写字机");
@@ -170,9 +219,14 @@ void setup() {
 
 void loop() {
   using namespace writer;
+  if (mounted && trial == Trial::Armed) {
+    trialInput();
+    delay(10);
+    return;
+  }
   const auto now = millis();
   input(now);
-  if (!mounted) {
+  if (!mounted || trial == Trial::Armed) {
     delay(10);
     return;
   }

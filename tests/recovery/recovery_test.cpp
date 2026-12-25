@@ -80,4 +80,81 @@ TEST(recovery, idf_validation_failure_does_not_request_restart) {
   ASSERT_EQ(ota.calls, 1);
   ASSERT(ota.requested == &slot1);
 }
+
+TEST(trial, reset_returns_to_crosspoint_until_explicitly_kept) {
+  for (bool reverse : {false, true}) {
+    ota = {};
+    if (reverse) {
+      ota.running = ota.boot = &slot1;
+      ota.other = &slot0;
+    }
+    const auto* writerSlot = ota.running;
+    ASSERT(writer::armFirstBoot(false) == writer::Trial::Armed);
+    ASSERT(ota.boot == ota.other && ota.running == writerSlot);
+    ASSERT_EQ(ota.calls, 1);
+    ota.state = ESP_OTA_IMG_NEW;
+    ASSERT(writer::keepWriter());
+    ASSERT(ota.boot == writerSlot);
+    ASSERT_EQ(ota.calls, 2);
+    ASSERT(writer::armFirstBoot(true) == writer::Trial::Normal);
+    ASSERT_EQ(ota.calls, 2);
+  }
+}
+
+TEST(trial, never_auto_select_unknown_invalid_or_ambiguous_images) {
+  ota = {};
+  ota.project = nullptr;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Normal);
+  ota.project = "crosspoint-reader-other";
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Normal);
+  ota.project = "crosspoint-reader";
+  ota.state = ESP_OTA_IMG_ABORTED;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Normal);
+  ota.state = ESP_OTA_IMG_VALID;
+  ota.appCount = 3;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Normal);
+  ota.appCount = 2;
+  ota.boot = ota.other;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Unavailable);
+  ASSERT_EQ(ota.calls, 0);
+}
+
+TEST(trial, check_return_code_and_actual_boot_selection) {
+  ota = {};
+  ota.select = -1;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Unavailable);
+  ASSERT(!writer::keepWriter());
+  ota.select = ESP_OK;
+  ota.updateSelection = false;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Unavailable);
+  ota.updateSelection = true;
+  ASSERT(writer::armFirstBoot(false) == writer::Trial::Armed);
+  ota.select = -1;
+  ASSERT(!writer::keepWriter());
+  ASSERT(ota.boot == ota.other);
+  ota.select = ESP_OK;
+  ota.updateSelection = false;
+  ASSERT(!writer::keepWriter());
+  ASSERT(ota.boot == ota.other);
+}
+
+TEST(trial, require_fresh_press_after_startup_or_retry) {
+  using writer::Choice;
+  writer::TrialButtons gate;
+  now = 0;
+  InputManager keys{1 << InputManager::BTN_CONFIRM};
+  ASSERT(gate.poll(keys) == Choice::Wait);
+  keys.pressed = 0;
+  keys.pending = true;
+  ASSERT(gate.poll(keys) == Choice::Wait);
+  keys.pending = false;
+  ASSERT(gate.poll(keys) == Choice::Wait);
+  keys.pressed = 1 << InputManager::BTN_CONFIRM;
+  ASSERT(gate.poll(keys) == Choice::Keep);
+  ASSERT(gate.poll(keys) == Choice::Wait);
+  keys.pressed = 0;
+  ASSERT(gate.poll(keys) == Choice::Wait);
+  keys.pressed = back;
+  ASSERT(gate.poll(keys) == Choice::Return);
+}
 }  // namespace

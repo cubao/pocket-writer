@@ -85,7 +85,8 @@ def check(directory):
     # The linker map also lists discarded input sections. Only match symbols with code addresses.
     symbols = set(re.findall(r"^\s+0x(?:40|42)[a-f0-9]{6}\s+([^(\s]+)",
                              (directory / "firmware.map").read_text(errors="replace"), re.M))
-    for name in ("writer::selectRecovery", "esp_ota_set_boot_partition",
+    for name in ("writer::selectRecovery", "writer::armFirstBoot", "writer::keepWriter",
+                 "esp_ota_set_boot_partition", "esp_ota_get_boot_partition",
                  "writer::Device::begin", "freeink::BleKeyboardHost::begin", "NimBLEDevice::init",
                  "ble_hs_start", "esp_wifi_init", "writer::SyncServer::start", "esp_deep_sleep_start"):
         require(name in symbols, f"missing linked code {name}")

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstring>
+
 // Host substitute for the IDF calls made in src/boot_recovery.cpp.
 constexpr int ESP_OK = 0, ESP_ERR_NOT_FOUND = 1;
 constexpr int ESP_PARTITION_SUBTYPE_APP_OTA_0 = 16, ESP_PARTITION_SUBTYPE_APP_OTA_1 = 17;
@@ -15,6 +17,9 @@ struct esp_partition_t {
   unsigned address;
   int subtype;
 };
+struct esp_app_desc_t {
+  char project_name[32];
+};
 
 inline const esp_partition_t slot0{0x10000, ESP_PARTITION_SUBTYPE_APP_OTA_0};
 inline const esp_partition_t slot1{0x650000, ESP_PARTITION_SUBTYPE_APP_OTA_1};
@@ -25,9 +30,20 @@ inline struct FakeOta {
   const esp_partition_t* requested = nullptr;
   esp_ota_img_states_t state = ESP_OTA_IMG_VALID;
   int read = ESP_OK, select = ESP_OK;
+  int appCount = 2;
+  const char* project = "crosspoint-reader";
+  bool updateSelection = true;
   int calls = 0;
 } ota;
 
+inline int esp_ota_get_app_partition_count() {
+  return ota.appCount;
+}
+inline int esp_ota_get_partition_description(const esp_partition_t*, esp_app_desc_t* desc) {
+  if (!ota.project) return ESP_ERR_NOT_FOUND;
+  std::strncpy(desc->project_name, ota.project, sizeof(desc->project_name));
+  return ESP_OK;
+}
 inline auto esp_ota_get_running_partition() {
   return ota.running;
 }
@@ -44,5 +60,6 @@ inline int esp_ota_get_state_partition(const esp_partition_t*, esp_ota_img_state
 inline int esp_ota_set_boot_partition(const esp_partition_t* partition) {
   ++ota.calls;
   ota.requested = partition;
+  if (ota.select == ESP_OK && ota.updateSelection) ota.boot = partition;
   return ota.select;
 }
