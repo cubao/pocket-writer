@@ -29,6 +29,11 @@ SYM(writer_web):
 .incbin WEB_FILE
 .globl SYM(writer_web_end)
 SYM(writer_web_end):
+#if FREEINK_DEVICE_X4
+// CrossPoint's SD picker scans the image segments for its board class.
+// Keep this in the same retained section but outside the web page's bounds.
+.asciz "CROSSPOINT-BOARD-V1:x4;"
+#endif
 #if defined(__linux__)
 .section .note.GNU-stack,"",@progbits
 #endif

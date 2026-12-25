@@ -15,6 +15,7 @@
 保留 [MIT](licenses/FreeInk-LICENSE)、[Open X4 等上游署名](licenses/FreeInk-NOTICE) 和 [附加署名](licenses/FreeInk-NOTICE.md)。
 SSD1677 驱动在单缓冲异步刷新结束后重建控制器的黑白和红色平面基线，变更由导入脚本重复应用。
 分区表和 NimBLE 宏来自 CrossMux。使用其 C3 主机配置，采用 Arduino 预编译核心，未混入自定义核心的控制器链接脚本。
+SD 应用包按 [CrossPoint 2.1.0](https://github.com/crosspoint-reader/crosspoint-reader/tree/67cd59b8ee37008f0d766fd36ee4be4cebf0fb50) 中的 `FirmwareBoardTag` 约定标注 X4 机型。使用 `SdFirmwareUpdateActivity` 对应的升级入口，只提供应用镜像，未引入其烧录器或分区写入代码。
 开机恢复沿用同版 FreeInk SDK 的 `RecoveryBoot` 返回键与上翻键组合。本仓库增加了长按和松手检测，使用 ESP-IDF 校验并选择另一个已有应用，省去卡刷和直接改写启动记录的代码。
 
 ## 嵌入式资源

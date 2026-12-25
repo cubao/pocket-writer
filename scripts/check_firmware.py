@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Check the linked X4 artifacts offline. Never open serial ports or discover devices."""
+"""Check and optionally package the X4 application offline. Never access a device."""
+import argparse
 import hashlib
 import operator
 import re
 import struct
 import sys
+import tempfile
 from functools import reduce
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = 0x10000
 SLOT = 0x640000
+TAG = b"CROSSPOINT-BOARD-V1:x4;"
 
 
 def require(ok, message):
@@ -67,6 +70,8 @@ def check(directory):
     factory = (directory / "firmware.factory.bin").read_bytes()
     check_image("bootloader", boot)
     drom = check_image("firmware", app)
+    require(app.count(b"CROSSPOINT-BOARD-V1:") == 1 and any(TAG in block for block in drom),
+            "missing, ambiguous or incorrect CrossPoint X4 board tag")
     check_partitions(table)
     require(len(app) <= SLOT and len(boot) <= 0x8000, "X4 slot overflow")
     require(factory[:len(boot)] == boot and factory[0x8000:0x8000+len(table)] == table
@@ -87,10 +92,30 @@ def check(directory):
     print(f"X4 verified offline · ESP32-C3 DIO 16 MiB · app {len(app):,}/{SLOT:,} bytes · "
           f"{SLOT - len(app):,} free")
     print(f"firmware.bin SHA-256 {hashlib.sha256(app).hexdigest()}")
+    return app
+
+
+def package(app):
+    # A separate application-only file. Never publish a factory image, use
+    # the OEM update filename, or discover and write a removable volume.
+    target = ROOT / "build/sd/PocketWriter-X4.bin"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as work:
+        staged = Path(work) / target.name
+        staged.write_bytes(app)
+        require(staged.read_bytes() == app, "SD package differs from the verified image")
+        staged.replace(target)
+    print(f"CrossPoint SD application · {target.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path, nargs="?", default=ROOT / ".pio/build/x4")
+    parser.add_argument("--package", action="store_true", help="publish the checked app under build/sd")
+    args = parser.parse_args()
     try:
-        check(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".pio/build/x4")
+        image = check(args.directory)
+        if args.package:
+            package(image)
     except (OSError, ValueError, struct.error) as error:
         sys.exit(f"X4 image check failed: {error}")

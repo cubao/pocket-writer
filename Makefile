@@ -1,4 +1,4 @@
-.PHONY: test sanitize firmware image-check usb-check card-test simulator sim web-test
+.PHONY: test sanitize firmware image-check sd-image usb-check card-test simulator sim web-test
 BUILD ?= build/host
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 PIO ?= $(if $(wildcard .venv/bin/pio),.venv/bin/pio,pio)
@@ -32,6 +32,10 @@ firmware:
 
 image-check:
 	$(PYTHON) scripts/check_firmware.py
+
+sd-image:
+	$(PIO) run -e x4
+	$(PYTHON) scripts/check_firmware.py --package
 
 usb-check:
 	$(PYTHON) scripts/check_usb.py --wait "$(USB_WAIT)"
