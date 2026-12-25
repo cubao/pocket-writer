@@ -2,7 +2,7 @@
 
 把**阅星曈 X4 原版**做成一台离线写字机。用 BLE 键盘在 szvim 里写中文和英文，墨水屏显示纯文本，文稿直接保存在 microSD 卡。需要交换文件时，开一个临时 Wi-Fi 热点，在浏览器里收发文稿，或用电脑端脚本存进独立的本地 Git 仓库。
 
-**进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过，X4 固件已交叉编译并做镜像校验。首次 USB 连接未出现设备串口，尚未烧录。实际键盘兼容性、墨水屏刷新、运行时内存和掉电行为见[首次上机清单](docs/bringup.md)。
+**进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过。实机已从原厂系统进入 CrossPoint 2.1.0。Pocket Writer 应用包已写卡并回读校验，启动和蓝牙键盘仍待实测。见[上机记录](docs/bringup.md)。
 
 ![主机用固件同一份 800×480 单色帧缓冲渲染的中文拼音候选界面](docs/images/editor.png)
 
@@ -96,6 +96,8 @@ make card-test
 ```
 
 `make firmware` 构建 `x4`，随后检查 ESP32-C3、16 MiB DIO、分区、镜像校验、链接符号和内嵌资源。产物在 `.pio/build/x4/`。`firmware.bin` 是应用镜像，`firmware.factory.bin` 还包含引导程序、分区表和启动数据。二者用途不同。`make image-check` 可单独复核已有构建。`make card-test` 在内存盘跑固件同版 SdFat，需要先构建一次固件。
+
+已经运行 CrossPoint 2.1.0 的原版 X4 可用 `make sd-image` 在本机生成 `build/sd/PocketWriter-X4.bin`。该命令不访问存储卡。升级前请阅读[卡刷和首次启动](docs/bringup.md#从-crosspoint-升级)，特别留意 USB 不可用时的恢复限制。
 
 X4 开机并通过数据线连接电脑后，运行 `make usb-check` 检查候选串口。需要在启动时观察可运行 `make usb-check USB_WAIT=30`。命令只查询操作系统的设备列表。识别、备份和恢复条件见[上机清单](docs/bringup.md#usb-连接)。
 

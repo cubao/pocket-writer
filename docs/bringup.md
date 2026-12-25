@@ -1,6 +1,12 @@
 # X4 首次上机清单
 
-首轮 USB 实测中，原厂系统能翻页，电脑能用同一根线识别手机。X4 接两个 USB 口都在分配设备地址时失败，没有串口。尚未读取芯片、备份、擦写或验证开机。仅凭这些现象无法确认 USB 是否被限制。
+## 本次上机记录
+
+- 2026-12-25，原版 X4 直连 Mac 和接 USB 集线器时都未能分配 USB 地址。读卡器正常。尚未通过串口读取芯片、活动分区、原厂闪存或 NVS，无法确认是否有出厂 USB 限制。
+- 已备份原卡的 22 个文件。按[上游说明](https://crosspointreader.com/unlock)准备的 `update.bin` 与 [CrossPoint 2.1.0](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/2.1.0) 的 X3/X4 发布包摘要一致。首次写卡在重新挂载后发现 128 KiB 不一致，分块重新写入并多次校验通过。用户确认 CrossPoint 正常启动可用。这一步不会开通 USB 刷写。
+- 再次备份包括 `update.bin` 和 CrossPoint 配置在内的 24 个文件。写入 `PocketWriter-X4.bin` 后，只读复挂与 FAT 检查通过，原有文件逐个校验不变。使用 CrossPoint 2.1.0 的镜像校验代码，在电脑上用文件和模拟的 X4 分区信息检查了卡上应用包。写字机实机安装和开机待确认。
+
+该次写字机应用构建来自 `81a5eab`，大小 5,050,368 字节，SHA-256 为 `739d7a60f39ee4d1fbdd5ef0c23a09cdf35937e6a7e26eb53b716f31636fe863`。重新链接后的摘要可能不同，使用对应构建报告核对。
 
 ## 电脑上先做
 
@@ -44,7 +50,19 @@ macOS 下可用 `ioreg -p IOUSB -w0` 对照 USB 总线。若系统无法给设�
 
 - [ ] 确认机型为阅星曈 X4 原版。记录硬件批次、原系统版本、芯片、闪存容量、分区表、活动槽、面板型号、键盘型号和可用 BLE 模式。如果芯片、闪存或分区与预期不同，先核对对应构建配置。
 - [ ] 单独备份原固件、原有 NVS、整片闪存及 microSD 内容，验证备份可读，确认可用的恢复方式。备份和日志留在仓库外。使用有备份的测试卡和虚构文稿。
-- [ ] 确认当前上机计划、串口及镜像覆盖范围，再安排烧录。本阶段没有执行这一步。
+- [ ] 区分整片闪存与卡上文件的备份。仅有卡上文件时无法据此恢复原厂系统。记录当前上机方式、镜像覆盖范围和实际启动结果。
+
+## 从 CrossPoint 升级
+
+仅针对已正常运行 CrossPoint 2.1.0 的**原版 X4**。CrossPoint 的机型标签把 X3 和 X4 归为同类，写字机只适配 X4。若设备没有 USB 烧录能力，应用在进入恢复代码前崩溃可能需要硬件救援。参见[上游的风险说明](https://github.com/crosspoint-reader/crosspoint-reader#usb-locked-devices-xteink-unlocker)。
+
+1. 执行 `make sd-image`。把生成的 `build/sd/PocketWriter-X4.bin` 单独放入卡根目录。保留原有 `update.bin`。不要选用 `firmware.factory.bin`。
+2. 卸载后重新挂载存储卡，核对卡上文件与本次构建的 SHA-256。首次拷贝后立即读取可能只读到了系统缓存。校验不一致时停止升级。
+3. 安全弹出，关机插卡，保持供电，正常进入 CrossPoint。依次打开 **Settings → System → SD Card Firmware Update**，选择 **PocketWriter-X4.bin**。升级过程不要断电或拔卡。[2.1.0 升级入口](https://github.com/crosspoint-reader/crosspoint-reader/blob/2.1.0/src/activities/settings/SdFirmwareUpdateActivity.cpp)会校验文件，再写入另一个应用槽，可能覆盖更早的原厂应用。
+4. 看到「首次启动」页时，先松开所有键，按机身确认键保留写字机，或按返回键重启到 CrossPoint。仅在这页出现时，写字机已通过 ESP-IDF 选择 CrossPoint 作为下次启动系统并核对选择结果。若直接进入正文或显示无法切换，不能假定重启会自动回退。
+5. 保留后应进入文稿，按机身右键配对 BLE 键盘。先试写一份无隐私的短稿，保存并重新打开，再试休眠和唤醒。
+
+启动确认按构建记录在 NVS。已确认的同一构建通常会跳过确认页。该页依赖另一应用槽可用，且固件描述中项目名为 `crosspoint-reader`。主机测试用替身验证分区选择、回读失败和按键行为，不能验证设备引导程序或物理按键。
 
 ## 切回另一套已安装的系统
 
