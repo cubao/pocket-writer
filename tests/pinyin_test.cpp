@@ -63,6 +63,44 @@ TEST(pinyin, wanxiang_words_and_spelling_aliases) {
   ASSERT_EQ(engine.Lookup("uurufa").front().text, "输入法");
 }
 
+TEST(pinyin, ambiguous_splits_respect_forced_boundaries_and_session_preferences) {
+  Engine engine;
+  Engine::Preedit split;
+  const auto words = engine.Lookup("mingan", &split);
+  ASSERT_EQ(split.boundaries, std::vector<int>({0, 3, 6}));
+  ASSERT_EQ(split.boundaries, engine.Split("mingan").boundaries);
+  ASSERT(words.size() >= 2);
+  ASSERT_EQ(words[0].text, "敏感");
+  ASSERT_EQ(words[1].text, "明暗");
+  ASSERT_EQ(engine.Lookup("ming'an").front().text, "明暗");
+  ASSERT_EQ(engine.Lookup("minganxing").front().text, "敏感性");
+  auto options = engine.Lookup("fangan");
+  ASSERT(options.size() >= 2);
+  ASSERT_EQ(options[0].text, "方案");
+  ASSERT_EQ(options[1].text, "反感");
+  engine.LearnWord("fangan", options[1].text);
+  ASSERT_EQ(engine.Lookup("fangan").front().text, "反感");
+  ASSERT_EQ(engine.Lookup("fang'an").front().text, "方案");
+  ASSERT_EQ(engine.Lookup("fan'gan").front().text, "反感");
+}
+
+TEST(pinyin, sentence_alternatives_are_distinct_and_preserve_pending_keys) {
+  Engine engine;
+  auto words = engine.Lookup("wozaixiezuoz");
+  ASSERT(words.size() >= 3);
+  ASSERT_EQ(words.front().text, "我在写作");
+  ASSERT_EQ(words.front().consumed, 11);
+  ASSERT_EQ(words[1].consumed, 11);
+  for (size_t i = 0; i < words.size(); ++i) {
+    ASSERT(words[i].consumed > 0 && words[i].consumed <= 11);
+    for (size_t j = 0; j < i; ++j) ASSERT(words[i].text != words[j].text);
+  }
+  ASSERT(engine.setScheme("ziranma"));
+  auto doubleWords = engine.Lookup("nihkuijxs");
+  ASSERT_EQ(doubleWords.front().text, "你好世界");
+  ASSERT_EQ(doubleWords.front().consumed, 8);
+}
+
 TEST(pinyin, double_schemes) {
   Engine engine;
   for (auto name :

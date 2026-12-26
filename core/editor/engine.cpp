@@ -47,47 +47,6 @@ uint16_t syllable(std::string_view s, int scheme) {
   return it - std::begin(syllables);
 }
 
-struct Path {
-  uint16_t ids[limit]{};
-  uint8_t ends[limit]{};
-  size_t count{};
-};
-
-// Prefer complete coverage, then the fewest syllables. Apostrophes force a
-// boundary but still allow a word to span the two sides, e.g. xi'an.
-Path segment(std::string_view raw, int scheme) {
-  struct Step {
-    uint16_t id;
-    uint8_t prev, count;
-  };
-  Step best[limit + 1]{};
-  if (raw.size() > limit) return {};
-  size_t last = 0;
-  for (size_t i = 0; i < raw.size(); ++i) {
-    if (i && !best[i].id) continue;
-    if (raw[i] == '\'') {
-      best[i + 1] = best[i];
-      continue;
-    }
-    for (size_t end = i + 1; end <= std::min(raw.size(), i + (scheme >= 0 ? 2 : 6)); ++end) {
-      if (raw[end - 1] == '\'') break;
-      uint16_t id = syllable(raw.substr(i, end - i), scheme);
-      if (!id || (best[end].id && best[end].count < best[i].count + 1)) continue;
-      best[end] = {id, static_cast<uint8_t>(i), static_cast<uint8_t>(best[i].count + 1)};
-      last = std::max(last, end);
-    }
-  }
-  Path path;
-  path.count = best[last].count;
-  while (last) {
-    auto step = best[last];
-    path.ids[step.count - 1] = step.id;
-    path.ends[step.count - 1] = last;
-    last = step.prev;
-  }
-  return path;
-}
-
 uint16_t read16(const uint8_t* data) {
   return data[0] | (uint16_t(data[1]) << 8);
 }
@@ -107,13 +66,13 @@ struct Row {
     return 0;
   }
   int score() const { return n == 1 ? read16(ptr + 2) : 4 * ptr[2 * n]; }
-  char32_t at(size_t i) const {
-    return read16(n == 1 ? ptr : writer_pinyin + 4 * read16(ptr + 2 * i));
-  }
+  char32_t at(size_t i) const { return read16(n == 1 ? ptr : writer_pinyin + 4 * read16(ptr + 2 * i)); }
   void append(std::string& out) const {
     char32_t word[maxWord];
     for (size_t i = 0; i < n; ++i) word[i] = at(i);
-    out += szvim::Encode({word, n});
+    const size_t start = out.size();
+    out.resize(start + 3 * n);  // All stored glyphs are three-byte Han characters.
+    szvim::EncodeInto(out.data() + start, {word, n});
   }
 };
 
@@ -121,7 +80,7 @@ struct Matches {
   Row row;
   const uint8_t* end;
   const uint16_t* ids;
-  explicit operator bool() const { return row.ptr < end && !row.compare(ids); }
+  explicit operator bool() const { return row.ptr != end && !row.compare(ids); }
   void next() { row.ptr += row.n == 1 ? 4 : 2 * row.n + 1; }
 };
 
@@ -144,6 +103,159 @@ Matches find(const uint16_t* ids, size_t n) {
       hi = mid;
   }
   return {{data + lo * stride, n}, end, ids};
+}
+
+struct Path {
+  uint16_t ids[limit]{};
+  uint8_t ends[limit]{};
+  uint16_t alternate[maxWord]{};
+  size_t count{};
+
+  // Learning the alternative 反感 for fangan must not override fang'an.
+  // At most eight syllables can be saved as a favorite.
+  uint8_t separators(std::string_view raw) const {
+    uint8_t mask = 0;
+    for (size_t i = 0; i < count && i < 8; ++i)
+      if (raw[ends[i] - 1] == '\'') mask |= 1u << i;
+    return mask;
+  }
+
+  void describe(EngineImpl::Preedit& result, size_t length) const {
+    auto& b = result.boundaries;
+    b.clear();
+    b.reserve(count + 2);
+    b.push_back(0);
+    for (size_t i = 0; i < count; ++i) b.push_back(ends[i]);
+    if (static_cast<size_t>(b.back()) != length) b.push_back(length);
+  }
+};
+
+// Prefer complete coverage, then the fewest syllables. Apostrophes force a
+// boundary but still allow a word to span the two sides, e.g. xi'an.
+Path segment(std::string_view raw, int scheme) {
+  if (raw.size() > limit) return {};
+  struct Step {
+    uint16_t id;
+    uint8_t prev, count;
+  };
+  Step best[limit + 1]{}, other[limit + 1]{};
+  auto pairScore = [&](Step step) {
+    if (!step.prev) return 0;
+    const uint16_t ids[]{best[step.prev].id, step.id};
+    auto hits = find(ids, 2);
+    return hits ? hits.row.score() : 0;
+  };
+  size_t last = 0;
+  for (size_t i = 0; i < raw.size(); ++i) {
+    if (i && !best[i].id) continue;
+    if (raw[i] == '\'') {
+      best[i + 1] = best[i];
+      other[i + 1] = other[i];
+      continue;
+    }
+    const size_t stop = std::min(raw.size(), i + (scheme >= 0 ? 2 : 6));
+    for (size_t end = i + (scheme >= 0 ? 2 : 1); end <= stop; ++end) {
+      if (raw[end - 1] == '\'') break;
+      uint16_t id = syllable(raw.substr(i, end - i), scheme);
+      if (!id || (best[end].id && best[end].count < best[i].count + 1)) continue;
+      Step next{id, static_cast<uint8_t>(i), static_cast<uint8_t>(best[i].count + 1)};
+      // For equal splits prefer the stronger pair (min gan vs ming an).
+      // Keep the runner-up for exact words, even when the first split wins.
+      other[end] = {};
+      if (best[end].count == next.count) {
+        if (pairScore(next) < pairScore(best[end])) std::swap(next, best[end]);
+        other[end] = best[end];
+      }
+      best[end] = next;
+      last = std::max(last, end);
+    }
+  }
+  Path path;
+  path.count = best[last].count;
+  while (last) {
+    auto step = best[last];
+    path.ids[step.count - 1] = step.id;
+    path.ends[step.count - 1] = last;
+    if (path.count <= maxWord && !path.alternate[0] && other[last].id) {
+      std::copy(path.ids + step.count, path.ids + path.count, path.alternate + step.count);
+      for (auto alt = other[last]; alt.id; alt = best[alt.prev]) path.alternate[alt.count - 1] = alt.id;
+    }
+    last = step.prev;
+  }
+  return path;
+}
+
+// Each entry points to a word in flash and a ranked continuation. Only the
+// shortlisted paths survive. No candidate strings live inside the lattice.
+constexpr size_t beamWidth = 5;
+struct Choice {
+  int32_t score;
+  uint32_t offset : 24;  // The entire X4 app slot is smaller than 16 MiB.
+  uint32_t len : 4;
+  uint32_t next : 4;
+  Row row() const { return {writer_pinyin + offset, len}; }
+};
+static_assert(sizeof(Choice) == 8 && maxWord < 16 && beamWidth < 16);
+struct Beam {
+  Choice steps[beamWidth]{};
+
+  void offer(Row row, int score, size_t next) {
+    size_t i = 0;
+    while (i < beamWidth && steps[i].len && steps[i].score >= score) ++i;
+    if (i == beamWidth) return;
+    for (size_t j = beamWidth - 1; j > i; --j) steps[j] = steps[j - 1];
+    steps[i] = {score, uint32_t(row.ptr - writer_pinyin), uint32_t(row.n), uint32_t(next)};
+  }
+};
+
+// Convert shouzibilu's phrase bonus (20), single-character adjustment (-2)
+// and final particle bonus (+3) to Wanxiang's integer scale of 1000 / 18.4.
+int wordScore(Row row, bool finalWord) {
+  int score = row.score() - 1087;
+  if (row.n == 1) {
+    score -= 109;
+    constexpr std::u32string_view particles = U"啊呀吧呢吗啦嘛哦哇呗咯喽";
+    if (finalWord && particles.find(row.at(0)) != particles.npos) score += 163;
+  }
+  return score;
+}
+
+template <typename Add>
+void sentences(const Path& path, bool direct, Add add) {
+  Beam best[limit]{};
+  const auto n = path.count;
+  for (size_t i = n; i-- > 0;) {
+    for (size_t len = 1; len <= std::min(maxWord, n - i); ++len) {
+      const size_t end = i + len;
+      auto hits = find(path.ids + i, len);
+      for (size_t rank = 0; rank < 4 && hits; ++rank, hits.next()) {
+        const int score = wordScore(hits.row, end == n && i);
+        if (end == n) {
+          best[i].offer(hits.row, score, 0);
+          continue;
+        }
+        const auto& tail = best[end].steps;
+        for (size_t k = 0; k < beamWidth && tail[k].len; ++k) {
+          best[i].offer(hits.row, score + tail[k].score, k);
+        }
+      }
+    }
+  }
+  // Leave room for prefix selection. Exact dictionary matches need at most
+  // one composed alternative. Discard unlikely variants of long sentences.
+  const auto& first = best[0].steps;
+  for (size_t k = 0; k < (direct ? 1 : beamWidth) && first[k].len; ++k) {
+    if (first[k].score < first[0].score - 250) break;
+    std::string phrase;
+    phrase.reserve(3 * n);
+    for (size_t i = 0, j = k; i < n;) {
+      const auto& step = best[i].steps[j];
+      step.row().append(phrase);
+      i += step.len;
+      j = step.next;
+    }
+    add(std::move(phrase), path.ends[n - 1]);
+  }
 }
 }  // namespace
 
@@ -173,11 +285,7 @@ bool EngineImpl::CanTypeSemicolon(const std::string& raw, size_t caret) const {
 EngineImpl::Preedit EngineImpl::Split(std::string_view input) const {
   auto path = segment(input, scheme_);
   Preedit result;
-  auto& b = result.boundaries;
-  b.reserve(path.count + 2);
-  b.push_back(0);
-  for (size_t i = 0; i < path.count; ++i) b.push_back(path.ends[i]);
-  if (static_cast<size_t>(b.back()) != input.size()) b.push_back(input.size());
+  path.describe(result, input.size());
   return result;
 }
 
@@ -188,13 +296,15 @@ void EngineImpl::LearnWord(std::string_view input, std::string_view word) {
     return;
   auto& item = favorites_[learned_++ % favorites_.size()];
   item.count = path.count;
+  item.separators = path.separators(input);
   std::copy_n(path.ids, path.count, item.ids);
   std::memcpy(item.text, word.data(), word.size());
   item.text[word.size()] = 0;
 }
 
-std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input) const {
+std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input, Preedit* split) const {
   auto path = segment(input, scheme_);
+  if (split) path.describe(*split, input.size());
   const auto n = path.count;
   if (!n) return {};
   std::vector<MatchCandidate> out;
@@ -205,41 +315,28 @@ std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input) const {
       if (c.text == text) return;
     out.push_back({std::move(text), static_cast<int>(consumed)});
   };
+  const auto separators = path.separators(input);
   for (size_t i = 0; i < std::min(favorites_.size(), learned_); ++i) {
     auto& f = favorites_[(learned_ - 1 - i) % favorites_.size()];
-    if (n == f.count && std::equal(path.ids, path.ids + n, f.ids)) add(f.text, path.ends[n - 1]);
+    if (n == f.count && separators == f.separators && std::equal(path.ids, path.ids + n, f.ids))
+      add(f.text, path.ends[n - 1]);
   }
   auto choices = [&](size_t length) {
-    for (auto hits = find(path.ids, length); hits && out.size() < kCandidates; hits.next()) {
+    auto primary = find(path.ids, length);
+    Matches alternate{};
+    if (length == n && path.alternate[0]) alternate = find(path.alternate, n);
+    while ((primary || alternate) && out.size() < kCandidates) {
+      auto& hit =
+          !alternate || (primary && primary.row.score() >= alternate.row.score()) ? primary : alternate;
       std::string word;
-      hits.row.append(word);
+      hit.row.append(word);
       add(std::move(word), path.ends[length - 1]);
+      hit.next();
     }
   };
   if (n <= maxWord) choices(n);
   if (n == 1) return out;
-
-  // Best suffix per syllable. Keep row pointers into flash, never a copy of the
-  // full lattice. The generator guarantees a single for every reading.
-  int score[limit + 1]{};
-  Row best[limit]{};
-  for (size_t i = n; i-- > 0;) {
-    score[i] = -1000000;
-    for (size_t len = 1; len <= std::min(maxWord, n - i); ++len) {
-      auto hits = find(path.ids + i, len);
-      if (!hits) continue;
-      int total = hits.row.score() - 1100 + score[i + len];
-      if (total > score[i]) {
-        score[i] = total;
-        best[i] = hits.row;
-      }
-    }
-  }
-  if (best[0].ptr) {
-    std::string phrase;
-    for (size_t i = 0; i < n; i += best[i].n) best[i].append(phrase);
-    add(std::move(phrase), path.ends[n - 1]);
-  }
+  sentences(path, !out.empty(), add);
   for (size_t len = std::min(maxWord, n - 1); len > 0; --len) choices(len);
   return out;
 }

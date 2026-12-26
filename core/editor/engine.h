@@ -24,7 +24,7 @@ class EngineImpl {
   const char* scheme() const;
   bool CanTypeSemicolon(const std::string& raw, size_t caret) const;
   Preedit Split(std::string_view input) const;
-  std::vector<MatchCandidate> Lookup(std::string_view input) const;
+  std::vector<MatchCandidate> Lookup(std::string_view input, Preedit* split = nullptr) const;
   void LearnWord(std::string_view input, std::string_view word);
   size_t learned() const { return learned_; }
 
@@ -32,7 +32,7 @@ class EngineImpl {
   // Session-local preferences only. Never write the user's keystrokes to NVS.
   struct Favorite {
     uint16_t ids[8]{};
-    uint8_t count{};
+    uint8_t count{}, separators{};
     char text[25]{};
   };
   std::array<Favorite, 16> favorites_{};

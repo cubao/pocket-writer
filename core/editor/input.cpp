@@ -42,8 +42,12 @@ void Editor::Refresh(Engine& engine) {
     }
     return;
   }
-  c.split = engine.Split(c.raw);
-  if (c.caret) c.candidates = engine.Lookup(std::string_view(c.raw).substr(0, c.caret));
+  if (c.caret == c.raw.size()) {
+    c.candidates = engine.Lookup(c.raw, &c.split);
+  } else {
+    c.split = engine.Split(c.raw);
+    if (c.caret) c.candidates = engine.Lookup(std::string_view(c.raw).substr(0, c.caret));
+  }
 }
 
 // The browser evaluates only its configured dynamic mappings, once per menu.
