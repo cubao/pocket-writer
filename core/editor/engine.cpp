@@ -67,6 +67,10 @@ struct Row {
   }
   int score() const { return n == 1 ? read16(ptr + 2) : 4 * ptr[2 * n]; }
   char32_t at(size_t i) const { return read16(n == 1 ? ptr : writer_pinyin + 4 * read16(ptr + 2 * i)); }
+  bool matches(std::string_view word) const {
+    size_t i = 0;
+    return szvim::VisitUtf8(word, [&](char32_t ch) { return i < n && at(i++) == ch; }) && i == n;
+  }
   void append(std::string& out) const {
     char32_t word[maxWord];
     for (size_t i = 0; i < n; ++i) word[i] = at(i);
@@ -113,10 +117,10 @@ struct Path {
 
   // Learning the alternative 反感 for fangan must not override fang'an.
   // At most eight syllables can be saved as a favorite.
-  uint8_t separators(std::string_view raw) const {
+  uint8_t separators(std::string_view raw, size_t start, size_t length) const {
     uint8_t mask = 0;
-    for (size_t i = 0; i < count && i < 8; ++i)
-      if (raw[ends[i] - 1] == '\'') mask |= 1u << i;
+    for (size_t i = 0; i + 1 < length && i < 8; ++i)
+      if (raw[ends[start + i] - 1] == '\'') mask |= 1u << i;
     return mask;
   }
 
@@ -260,16 +264,27 @@ int collocation(Row left, Row right) {
   return 0;
 }
 
-template <typename Add>
-void sentences(const Path& path, bool direct, Add add) {
+template <typename Add, typename Prefer>
+void sentences(const Path& path, bool direct, Add add, Prefer prefer) {
   Beam best[limit]{};
   const auto n = path.count;
   for (size_t i = n; i-- > 0;) {
     for (size_t len = 1; len <= std::min(maxWord, n - i); ++len) {
       const size_t end = i + len;
       auto hits = find(path.ids + i, len);
-      for (size_t rank = 0; rank < 4 && hits; ++rank, hits.next()) {
-        const int score = wordScore(hits.row, end == n && i);
+      if (!hits) continue;
+      // A hand-picked word can also occur inside a longer phrase. Bound its
+      // boost to 2.5 log units and leave individual characters unmodified.
+      size_t age = 0;
+      const char* favorite = len > 1 && len < n ? prefer(i, len, age) : nullptr;
+      for (size_t rank = 0; rank < (favorite ? EngineImpl::kCandidates : 4) && hits; ++rank, hits.next()) {
+        const bool selected = favorite && hits.row.matches(favorite);
+        if (rank >= 4 && !selected) continue;
+        int score = wordScore(hits.row, end == n && i);
+        if (selected) {
+          score += 136;
+          favorite = nullptr;
+        }
         if (end == n) {
           best[i].offer(hits.row, score, 0);
           continue;
@@ -330,13 +345,14 @@ EngineImpl::Preedit EngineImpl::Split(std::string_view input) const {
 }
 
 void EngineImpl::LearnWord(std::string_view input, std::string_view word) {
+  while (!input.empty() && input.back() == '\'') input.remove_suffix(1);
   if (input.empty() || input.size() > 24 || word.empty() || word.size() > 24) return;
   auto path = segment(input, scheme_);
   if (!path.count || path.count > std::size(favorites_[0].ids) || path.ends[path.count - 1] != input.size())
     return;
   auto& item = favorites_[learned_++ % favorites_.size()];
   item.count = path.count;
-  item.separators = path.separators(input);
+  item.separators = path.separators(input, 0, path.count);
   std::copy_n(path.ids, path.count, item.ids);
   std::memcpy(item.text, word.data(), word.size());
   item.text[word.size()] = 0;
@@ -355,12 +371,22 @@ std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input, Preedit* 
       if (c.text == text) return;
     out.push_back({std::move(text), static_cast<int>(consumed)});
   };
-  const auto separators = path.separators(input);
-  for (size_t i = 0; i < std::min(favorites_.size(), learned_); ++i) {
-    auto& f = favorites_[(learned_ - 1 - i) % favorites_.size()];
-    if (n == f.count && separators == f.separators && std::equal(path.ids, path.ids + n, f.ids))
-      add(f.text, path.ends[n - 1]);
-  }
+  // Whole input shows all recent selections. A subphrase only needs the
+  // latest choice so that changing one's mind reverses the previous boost.
+  auto preferred = [&](size_t start, size_t length, size_t& age) -> const char* {
+    if (!learned_ || length > std::size(favorites_[0].ids)) return nullptr;
+    const auto separators = path.separators(input, start, length);
+    while (age < std::min(favorites_.size(), learned_)) {
+      const auto& f = favorites_[(learned_ - 1 - age) % favorites_.size()];
+      ++age;
+      if (length == f.count && separators == f.separators &&
+          std::equal(f.ids, f.ids + length, path.ids + start))
+        return f.text;
+    }
+    return nullptr;
+  };
+  size_t age = 0;
+  while (const auto* word = preferred(0, n, age)) add(word, path.ends[n - 1]);
   auto choices = [&](size_t length) {
     auto primary = find(path.ids, length);
     Matches alternate{};
@@ -376,7 +402,7 @@ std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input, Preedit* 
   };
   if (n <= maxWord) choices(n);
   if (n == 1) return out;
-  sentences(path, !out.empty(), add);
+  sentences(path, !out.empty(), add, preferred);
   for (size_t len = std::min(maxWord, n - 1); len > 0; --len) choices(len);
   return out;
 }

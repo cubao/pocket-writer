@@ -280,6 +280,19 @@ TEST(editor, hyphenated_words_are_one_editable_literal_preedit) {
   ASSERT_EQ(f.e.Highlight(), U"ni-hao");
 }
 
+TEST(editor, session_selection_applies_inside_longer_double_pinyin_phrases) {
+  Fixture f;
+  ASSERT(f.engine.setScheme("ziranma"));
+  f.Type(U"ixxzi2");
+  ASSERT_EQ(f.e.text(), U"写字");
+  f.Type(U"woxihrxxzi ");
+  ASSERT_EQ(f.e.text(), U"写字我喜欢写字");
+  f.Type(U"xxzi2");  // Deliberately choose 鞋子 this time.
+  ASSERT_EQ(f.e.text(), U"写字我喜欢写字鞋子");
+  f.Type(U"woxihrxxzi ");
+  ASSERT_EQ(f.e.text(), U"写字我喜欢写字鞋子我喜欢鞋子");
+}
+
 TEST(editor, double_pinyin_literals_survive_edits_and_language_toggle) {
   Fixture f;
   ASSERT(f.engine.setScheme("ziranma"));
