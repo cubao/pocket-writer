@@ -23,6 +23,8 @@ Mac 充当蓝牙低功耗键盘，X4 负责编辑、输入法、屏幕和存储�
 
 Mac 默认使用「原始键位」。切换布局会暂停输入，重新打开应用时只恢复布局选择，广播和转发仍默认关闭。两种 Dvorak (Mod) 组合都使用手自笔录的同一份数据。按美式键帽位置敲 `f;fvas` 对应插入命令和全拼 nihao，按空格选词。Ctrl 组合键保留原物理位置。系统输入源不参与映射。键盘自身若已重编程为 Dvorak，请保持两端均不转换。
 
+**使用自然码双拼**　X4 负责选词。在 X4 选择「拼音方案 → 自然码双拼」，旧版在普通模式执行 `:ime ziranma`。使用上述任一 Dvorak (Mod) 组合时，按美式键帽 `Shift+Q`、松开 Shift、`fmd pfja;ma`、回车即可。进入中文插入模式后，按 `;fvr` 对应 `nihk`，按空格选出「你好」。若拼音正确却没有预期候选，先在 X4 核对[拼音方案](../README.md#选择拼音方案)。
+
 ## 如何判断卡在哪一步
 
 - **需要权限**　到「系统设置 → 隐私与安全性 → 蓝牙」允许 Pocket Keys。应用不需要辅助功能、输入监控或完全磁盘访问权限。
@@ -49,4 +51,4 @@ open "build/mac/Pocket Keys.app"
 - `Sources/Input.swift` 只接收当前应用窗口的按键。Command 快捷键由 Mac 处理，忽略 Mac 自动连发，由接收端处理长按。不会把已上屏的文字或剪贴板内容作为按键发送。
 - `Sources/Keyboard.swift` 生成八字节 HID 状态报告，最多六个普通键和修饰键。应用只保留当前按下状态和短暂的发送队列。发送受阻时等待系统通知，超时或失焦会清空积压并尝试发送全松开状态。
 - `Sources/HIDProfile.swift` 和 `Sources/Peripheral.swift` 使用 [Core Bluetooth 外设接口](https://developer.apple.com/documentation/corebluetooth/cbperipheralmanager) 发布 [HID over GATT](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/hogp-v1-1_1755558551/HOGP_v1.1/out/en/index-en.html)。服务采用[蓝牙基础 UUID 的完整形式](https://developer.apple.com/documentation/corebluetooth/cbuuid)，广播使用 0x1812。报告引用描述符包含报告 ID。报告和引导协议按接收端订阅发送，通知要求加密且仅指定一个接收端。实际配对由 macOS 和接收端决定。
-- 离线测试将 Swift 生成的合成按键报告交给固件的 KeyboardReports 和 szvim。在两种 Dvorak (Mod) 组合下逐键比对美式键盘的 95 个可打印 ASCII 字符、左右 Shift，并在临时文稿目录中验证拼音、英文、Ctrl+S 和 Vim 保存。无线链路需另行实测。
+- 离线测试将 Swift 生成的合成按键报告交给固件的 KeyboardReports 和 szvim。在两种 Dvorak (Mod) 组合下逐键比对美式键盘的 95 个可打印 ASCII 字符、左右 Shift，并在临时文稿目录中验证全拼、自然码双拼、搜索选词、英文、Ctrl+S 和 Vim 保存。无线链路需另行实测。
