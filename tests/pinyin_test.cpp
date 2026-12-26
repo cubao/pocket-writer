@@ -32,6 +32,37 @@ TEST(pinyin, phrases_and_prefixes) {
   ASSERT(engine.Lookup("shi").size() <= Engine::kCandidates);
 }
 
+TEST(pinyin, wanxiang_words_and_spelling_aliases) {
+  Engine engine;
+  for (auto [key, word] : {std::pair{"ciku", "词库"},
+                           {"ziranma", "自然码"},
+                           {"wanxiangpinyin", "万象拼音"},
+                           {"luewei", "略微"},
+                           {"lvewei", "略微"},
+                           {"nue", "虐"}}) {
+    auto candidates = engine.Lookup(key);
+    ASSERT(!candidates.empty());
+    ASSERT_EQ(candidates.front().text, word);
+    ASSERT_EQ(candidates.front().consumed, int(std::string_view(key).size()));
+  }
+  for (char initial : std::string_view("jqxy")) {
+    auto u = engine.Lookup(std::string{initial, 'u'});
+    auto v = engine.Lookup(std::string{initial, 'v'});
+    ASSERT(!u.empty() && !v.empty());
+    ASSERT_EQ(u.front().text, v.front().text);
+  }
+  engine.LearnWord("luewei", "略为");
+  auto learned = engine.Lookup("lveweix");
+  ASSERT_EQ(learned.front().text, "略为");
+  ASSERT_EQ(learned.front().consumed, 6);
+  ASSERT_EQ(engine.Lookup("lu'e").front().text, "卤鹅");
+  ASSERT(engine.setScheme("ziranma"));
+  ASSERT_EQ(engine.learned(), 0u);
+  ASSERT_EQ(engine.Lookup("zirjma").front().text, "自然码");
+  ASSERT_EQ(engine.Lookup("wjxdpnyn").front().text, "万象拼音");
+  ASSERT_EQ(engine.Lookup("uurufa").front().text, "输入法");
+}
+
 TEST(pinyin, double_schemes) {
   Engine engine;
   for (auto name :

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,7 +31,8 @@ class EngineImpl {
  private:
   // Session-local preferences only. Never write the user's keystrokes to NVS.
   struct Favorite {
-    char raw[25]{};
+    uint16_t ids[8]{};
+    uint8_t count{};
     char text[25]{};
   };
   std::array<Favorite, 16> favorites_{};

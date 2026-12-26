@@ -9,8 +9,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 OUT = Path(__file__).resolve().parents[1] / "assets"
-MAX_WORD = 6
-MIN_SCORE = 450
+# Wanxiang v3 uses separate frequency distributions for different lengths.
+MIN_SCORE = (0, 0, 0, 342, 360, 200, 200)
 HAN = (0x4E00, 0x9FFF)
 # Table order also determines the offsets in the bitmap file.
 RANGES = [(32, 126), (160, 255), (0x2000, 0x206F), (0x3000, 0x30FF), HAN,
@@ -45,11 +45,11 @@ int main() {
         return schemes
 
 
-def dictionary(root):
-    path = root / "data/naive_pinyin.dict.txt"
-    verify(path, "7b951756e5549f6cc1c4c9737ce1121f30633de7ee013a637595700a21c7097d")
-    words = [[] for _ in range(MAX_WORD + 1)]
-    syllables = set()
+def wanxiang(path):
+    """Return complete single-character readings and printable phrases."""
+    verify(path, "e39fc9c2097ac34eb4b42b0fa59c8b1b5d1a9829c5064c22fcd784bd9c55189a")
+    singles = {}
+    words = [[] for _ in MIN_SCORE]
     with path.open(encoding="utf-8") as source:
         for line in source:
             if line.startswith("#"):
@@ -57,35 +57,93 @@ def dictionary(root):
             key, entries = line.strip().split("\t")
             keys = tuple(key.split())
             n = len(keys)
-            if not 1 <= n <= MAX_WORD:
+            if not 1 <= n < len(MIN_SCORE):
                 continue
             for entry in entries.split(","):
                 word, raw = entry.rsplit(":", 1)
-                score = int(raw.rstrip("!"))
-                if (n > 1 and score < MIN_SCORE) or n != len(word):
+                score = int(raw)
+                if score < MIN_SCORE[n] or n != len(word):
                     continue
                 if any(not HAN[0] <= ord(c) <= HAN[1] for c in word):
                     continue
-                syllables.update(keys)
-                words[n].append((keys, score, word, raw.endswith("!")))
-    # All 16-bit fields are little endian. Index zero is an invalid syllable.
-    ids = {s: i + 1 for i, s in enumerate(sorted(syllables))}
+                if n == 1:
+                    singles.setdefault(key, {})[word] = score
+                else:
+                    words[n].append((keys, score, word))
+    return singles, words
+
+
+def pack_dictionary(singles, words):
+    # A slot identifies both a character and a reading. A few readings occur
+    # only in compounds, so append them outside the selectable single list.
+    ids = {s: i + 1 for i, s in enumerate(sorted(singles))}
+    extra = {s: set() for s in ids}
+    for rows in words:
+        # A syllable without a printable single cannot complete a path alone.
+        rows[:] = [r for r in rows if all(key in ids for key in r[0])]
+        for keys, _, word in rows:
+            for key, ch in zip(keys, word):
+                if ch not in singles[key]:
+                    extra[key].add(ch)
+
     tables = bytearray()
+    readings = [(0, 0)]
+    slots = {}
+    for key in ids:
+        chars = singles[key]
+        readings.append((len(slots), len(chars)))
+        for ch in sorted(chars, key=chars.get, reverse=True) + sorted(extra[key]):
+            slots[key, ch] = len(slots)
+            tables.extend(struct.pack("<HH", ord(ch), chars.get(ch, 0)))
+    if len(slots) > 65535:
+        raise ValueError("reading slots exceed uint16")
+    readings.append((len(slots), 0))
+
+    # Byte offsets delimit each length/initial-syllable slice. Keep exact
+    # ranking, including ties, before quantizing scores for sentence search.
+    offsets = []
+    for n, rows in enumerate(words[2:], 2):
+        start = [len(tables)]
+        rows.sort(key=lambda r: (r[0], -r[1]))
+        record = struct.Struct(f"<{n}HB")
+        for keys, score, word in rows:
+            while len(start) <= ids[keys[0]]:
+                start.append(len(tables))
+            tokens = (slots[pair] for pair in zip(keys, word))
+            tables.extend(record.pack(*tokens, (score + 2) // 4))
+        start.extend([len(tables)] * (len(readings) - len(start)))
+        offsets.append(start)
+    return ids, tables, readings, offsets
+
+
+def dictionary(root):
+    for name, digest in (
+        ("data/keyboard-layouts.json", "701ba8a88e3502c141bef893bfc38b2e9bf05d82f4dae6ba4a85bf4c7e44c792"),
+        ("naive_pinyin/src/shuangpin.cc", "338323dc299a4b78e6e5ca1f5240429e7e30a125cc789940a7c7499db16e95c1"),
+        ("naive_pinyin/src/shuangpin.h", "b73bd86e788e8b0c65c8a57f59ce72f99c62017621315856ad95753ebcd7fff1"),
+        ("naive_pinyin/src/syllable.cc", "72ec66ed99bc4f1d523c5c4ce5bedd7facd268e187adbc1368d9ee9e184ba90a"),
+        ("naive_pinyin/src/syllable.h", "37ebfe7bf2deb630c14ee49e6aa8301747b7dfed172cf9fd0d7b3cd557283665"),
+    ):
+        verify(root / name, digest)
+    singles, words = wanxiang(root / "data/naive_pinyin.dict.txt")
+    ids, tables, readings, offsets = pack_dictionary(singles, words)
+    schemes = double_pinyin(root)
     with (OUT / "pinyin.inc").open("w", encoding="utf-8") as header:
-        header.write("// Generated by scripts/build_assets.py from shouzibilu (GPL-3.0).\n")
+        header.write("// Generated by scripts/build_assets.py. Wanxiang Lite (CC BY 4.0), see NOTICE.md.\n")
         header.write("constexpr char syllables[][7] = {\n")
         for s in ["", *ids]:
             header.write(f'  "{s}",\n')
-        header.write("};\nconstexpr Table tables[] = {\n")
-        for n, rows in enumerate(words):
-            header.write(f"  {{{len(tables)}, {len(rows)}}},\n")
-            # Stable order preserves upstream ranking for ties.
-            rows.sort(key=lambda x: (x[0], -x[1]))
-            for keys, score, word, excluded in rows:
-                values = [ids[s] for s in keys] + list(map(ord, word))
-                tables.extend(struct.pack(f"<{n * 2 + 1}H", *values, score | (excluded << 15)))
+        header.write("};\nconstexpr Reading readings[] = {\n")
+        for base, count in readings:
+            header.write(f"  {{{base}, {count}}},\n")
+        header.write("};\nconstexpr uint32_t offsets[][std::size(readings)] = {\n")
+        for start in offsets:
+            header.write("  {\n")
+            for i in range(0, len(start), 10):
+                header.write("    " + ", ".join(map(str, start[i:i + 10])) + ",\n")
+            header.write("  },\n")
         header.write("};\nconstexpr Scheme schemes[] = {\n")
-        for name, codes in double_pinyin(root).items():
+        for name, codes in schemes.items():
             header.write(f'  {{"{name}", {{\n')
             for a in "abcdefghijklmnopqrstuvwxyz":
                 nums = [str(ids.get(codes.get(a + b), 0)) for b in "abcdefghijklmnopqrstuvwxyz;"]
@@ -93,7 +151,8 @@ def dictionary(root):
             header.write("  }},\n")
         header.write("};\n")
     (OUT / "pinyin.bin").write_bytes(tables)
-    print(len(ids), "syllables,", sum(map(len, words)), "entries,", len(tables), "bytes")
+    entries = sum(map(len, singles.values())) + sum(map(len, words))
+    print(len(ids), "syllables,", entries, "entries,", len(tables), "bytes")
 
     layouts = json.loads((root / "data/keyboard-layouts.json").read_text(encoding="utf-8"))
     with (OUT / "layouts.inc").open("w", encoding="utf-8") as out:

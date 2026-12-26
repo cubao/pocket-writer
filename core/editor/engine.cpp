@@ -13,8 +13,8 @@ extern "C" const uint8_t writer_pinyin[];
 
 namespace naive_pinyin {
 namespace {
-struct Table {
-  uint32_t offset, rows;
+struct Reading {
+  uint16_t base, count;
 };
 struct Scheme {
   const char* name;
@@ -23,7 +23,8 @@ struct Scheme {
 #include "../../assets/pinyin.inc"
 
 constexpr auto limit = EngineImpl::kMaxInput;
-constexpr auto maxWord = std::size(tables) - 1;
+constexpr auto maxWord = std::size(offsets) + 1;
+static_assert(std::size(readings) == std::size(syllables) + 1);
 
 uint16_t syllable(std::string_view s, int scheme) {
   if (scheme >= 0) {
@@ -31,6 +32,15 @@ uint16_t syllable(std::string_view s, int scheme) {
     int second = s[1] == ';' ? 26 : s[1] - 'a';
     if (second < 0 || second >= 27) return 0;
     return schemes[scheme].ids[(s[0] - 'a') * 27 + second];
+  }
+  // Match the full-pinyin spellings accepted by shouzibilu's syllable.cc.
+  if (s == "lue") s = "lve";
+  if (s == "nue") s = "nve";
+  char umlaut[2];
+  if (s.size() == 2 && s[1] == 'v' && std::string_view("jqxy").find(s[0]) != std::string_view::npos) {
+    umlaut[0] = s[0];
+    umlaut[1] = 'u';
+    s = {umlaut, 2};
   }
   auto it = std::lower_bound(std::begin(syllables) + 1, std::end(syllables), s);
   if (it == std::end(syllables) || s != *it) return 0;
@@ -86,17 +96,23 @@ struct Row {
   const uint8_t* ptr;
   size_t n;
 
+  // The first syllable is known from its index. Each token carries both
+  // a glyph and a reading: all its homophones occupy a contiguous range.
   int compare(const uint16_t* ids) const {
-    for (size_t i = 0; i < n; ++i) {
-      int delta = int(read16(ptr + 2 * i)) - ids[i];
-      if (delta) return delta;
+    for (size_t i = 1; i < n; ++i) {
+      auto token = read16(ptr + 2 * i);
+      if (token < readings[ids[i]].base) return -1;
+      if (token >= readings[ids[i] + 1].base) return 1;
     }
     return 0;
   }
-  int score() const { return read16(ptr + 4 * n); }
+  int score() const { return n == 1 ? read16(ptr + 2) : 4 * ptr[2 * n]; }
+  char32_t at(size_t i) const {
+    return read16(n == 1 ? ptr : writer_pinyin + 4 * read16(ptr + 2 * i));
+  }
   void append(std::string& out) const {
     char32_t word[maxWord];
-    for (size_t i = 0; i < n; ++i) word[i] = read16(ptr + 2 * (n + i));
+    for (size_t i = 0; i < n; ++i) word[i] = at(i);
     out += szvim::Encode({word, n});
   }
 };
@@ -106,14 +122,20 @@ struct Matches {
   const uint8_t* end;
   const uint16_t* ids;
   explicit operator bool() const { return row.ptr < end && !row.compare(ids); }
-  void next() { row.ptr += 4 * row.n + 2; }
+  void next() { row.ptr += row.n == 1 ? 4 : 2 * row.n + 1; }
 };
 
 Matches find(const uint16_t* ids, size_t n) {
-  const auto& table = tables[n];
-  auto data = writer_pinyin + table.offset;
-  const size_t stride = 4 * n + 2;
-  size_t lo = 0, hi = table.rows;
+  if (n == 1) {
+    auto r = readings[*ids];
+    auto ptr = writer_pinyin + 4 * r.base;
+    return {{ptr, 1}, ptr + 4 * r.count, ids};
+  }
+  const auto& table = offsets[n - 2];
+  auto data = writer_pinyin + table[*ids];
+  auto end = writer_pinyin + table[*ids + 1];
+  const size_t stride = 2 * n + 1;
+  size_t lo = 0, hi = (end - data) / stride;
   while (lo < hi) {
     size_t mid = lo + (hi - lo) / 2;
     if (Row{data + mid * stride, n}.compare(ids) < 0)
@@ -121,7 +143,7 @@ Matches find(const uint16_t* ids, size_t n) {
     else
       hi = mid;
   }
-  return {{data + lo * stride, n}, data + table.rows * stride, ids};
+  return {{data + lo * stride, n}, end, ids};
 }
 }  // namespace
 
@@ -161,9 +183,12 @@ EngineImpl::Preedit EngineImpl::Split(std::string_view input) const {
 
 void EngineImpl::LearnWord(std::string_view input, std::string_view word) {
   if (input.empty() || input.size() > 24 || word.empty() || word.size() > 24) return;
+  auto path = segment(input, scheme_);
+  if (!path.count || path.count > std::size(favorites_[0].ids) || path.ends[path.count - 1] != input.size())
+    return;
   auto& item = favorites_[learned_++ % favorites_.size()];
-  std::memcpy(item.raw, input.data(), input.size());
-  item.raw[input.size()] = 0;
+  item.count = path.count;
+  std::copy_n(path.ids, path.count, item.ids);
   std::memcpy(item.text, word.data(), word.size());
   item.text[word.size()] = 0;
 }
@@ -182,7 +207,7 @@ std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input) const {
   };
   for (size_t i = 0; i < std::min(favorites_.size(), learned_); ++i) {
     auto& f = favorites_[(learned_ - 1 - i) % favorites_.size()];
-    if (input == f.raw) add(f.text, input.size());
+    if (n == f.count && std::equal(path.ids, path.ids + n, f.ids)) add(f.text, path.ends[n - 1]);
   }
   auto choices = [&](size_t length) {
     for (auto hits = find(path.ids, length); hits && out.size() < kCandidates; hits.next()) {
@@ -195,14 +220,13 @@ std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input) const {
   if (n == 1) return out;
 
   // Best suffix per syllable. Keep row pointers into flash, never a copy of the
-  // full lattice. A flagged word is eligible only for direct selection.
+  // full lattice. The generator guarantees a single for every reading.
   int score[limit + 1]{};
   Row best[limit]{};
   for (size_t i = n; i-- > 0;) {
     score[i] = -1000000;
     for (size_t len = 1; len <= std::min(maxWord, n - i); ++len) {
       auto hits = find(path.ids + i, len);
-      while (hits && (hits.row.score() & 0x8000)) hits.next();
       if (!hits) continue;
       int total = hits.row.score() - 1100 + score[i + len];
       if (total > score[i]) {
