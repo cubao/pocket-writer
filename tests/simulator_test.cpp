@@ -137,3 +137,36 @@ TEST(simulator, dvorak_mod_physical_keys_to_vim_pinyin_and_save) {
   ASSERT_EQ(s.tmp.get("draft.txt"), "你好iu");
   ASSERT(!app.dirty());
 }
+
+TEST(simulator, dvorak_mod_ciw_with_overlapping_keypresses) {
+  Session s;
+  s.tick();
+  const auto& editor = *s.sim.device().app().editor();
+  s.tap(SDL_SCANCODE_F);
+  s.tap(SDL_SCANCODE_F2);
+  s.type("s");
+  s.tap(SDL_SCANCODE_SEMICOLON);
+  s.type("d nogd lrt");  // one blue sky
+  s.tap(SDL_SCANCODE_ESCAPE);
+  s.tap(SDL_SCANCODE_0);
+  s.tap(SDL_SCANCODE_COMMA);
+  s.type("oo");  // 0wll
+  s.tick();
+  ASSERT_EQ(editor.text(), U"one blue sky");
+  ASSERT_EQ(editor.cursor(), 6u);
+  // Physical i f , -> ciw. All three may arrive during one panel refresh.
+  for (auto code : {SDL_SCANCODE_I, SDL_SCANCODE_F, SDL_SCANCODE_COMMA}) s.key(code, true);
+  for (auto code : {SDL_SCANCODE_I, SDL_SCANCODE_F, SDL_SCANCODE_COMMA}) s.key(code, false);
+  s.tick();
+  ASSERT_EQ(editor.mode(), szvim::Mode::Insert);
+  ASSERT_EQ(editor.cursor(), 4u);
+  ASSERT_EQ(editor.text(), U"one  sky");
+  s.type("jdh");  // red
+  s.tap(SDL_SCANCODE_ESCAPE);
+  s.tick();
+  ASSERT_EQ(editor.cursor(), 6u);
+  ASSERT_EQ(editor.text(), U"one red sky");
+  s.type("g");  // u
+  s.tick();
+  ASSERT_EQ(editor.text(), U"one blue sky");
+}

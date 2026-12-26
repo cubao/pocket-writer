@@ -12,6 +12,9 @@ bool Lines::next(Line& line) {
   }
   line.end = pos_;
   if (pos_ == text_.size() || text_[pos_] == '\n') {
+    // ciw may remove the entire continuation. Keep its insertion cell on
+    // that row until the first replacement character arrives or Insert ends.
+    if (pos_ == insert_ && column_ - line.column == width_) return true;
     line.final = true;
     ++pos_;
     ++number_;
@@ -25,10 +28,12 @@ Cursor locate(const szvim::Editor& e) {
   Line line;
   size_t row = 0;
   while (lines.next(line)) {
-    if (e.cursor() < line.end || (line.final && e.cursor() == line.end)) {
+    if (e.cursor() <= line.end) {
       auto offset =
           szvim::Cells(szvim::View(e.text()).substr(line.first, e.cursor() - line.first), line.column);
-      return {row, line.number, line.column + offset, offset};
+      // Before a wrapped tab or wide glyph there can still be one free cell.
+      if (e.cursor() < line.end || line.final || (e.mode() == szvim::Mode::Insert && offset < lines.width()))
+        return {row, line.number, line.column + offset, offset};
     }
     ++row;
   }

@@ -7,6 +7,62 @@
 
 using namespace writer;
 
+TEST(screen, ciw_keeps_an_insertion_cell_after_a_full_soft_row) {
+  for (bool numbers : {true, false}) {
+    const size_t width = kColumns - (numbers ? kGutter : 0);
+    const auto prefix = std::string(width - 1, 'x') + " ";
+    for (auto suffix : {"", "\nnext"}) {
+      test::Fixture f;
+      f.tmp.put("a.txt", prefix + "blue" + suffix);
+      Workspace app(f.docs);
+      app.start("a.txt", width + 2);
+      if (!numbers) {
+        for (char ch : std::string_view(":set nonu")) app.key(std::string(1, ch), 0);
+        app.key("Enter", 0);
+      }
+      for (auto key : {"c", "i", "w"}) app.key(key, 1);
+      const auto& editor = *app.editor();
+      const auto at = locate(editor);
+      ASSERT_EQ(editor.cursor(), width);
+      ASSERT_EQ(at.number, 1u);
+      ASSERT_EQ(at.column, width);
+      ASSERT_EQ(at.row, 1u);
+      ASSERT_EQ(at.offset, 0u);
+      std::array<uint8_t, Screen::bytes> pixels;
+      Screen(pixels.data()).draw(app, true);
+      const int x = numbers ? 76 : 16;
+      ASSERT(!(pixels[80 * 100 + x / 8] & (128 >> (x % 8))));
+      ASSERT_EQ(pixels[52 * 100 + 98], 255u);
+      app.key("F2", 2);
+      app.key("r", 3);
+      ASSERT_EQ(locate(editor).row, 1u);
+      ASSERT_EQ(locate(editor).offset, 1u);
+      app.key("Escape", 4);
+      ASSERT_EQ(locate(editor).offset, 0u);
+    }
+  }
+}
+
+TEST(screen, ciw_can_fill_the_last_cell_before_a_wrapped_tab) {
+  const size_t width = kColumns - kGutter;
+  test::Fixture f;
+  f.tmp.put("a.txt", std::string(width - 2, 'x') + " blue\tsky");
+  Workspace app(f.docs);
+  app.start("a.txt", width);
+  for (auto key : {"c", "i", "w"}) app.key(key, 0);
+  const auto& editor = *app.editor();
+  ASSERT_EQ(editor.cursor(), width - 1);
+  ASSERT_EQ(locate(editor).row, 0u);
+  ASSERT_EQ(locate(editor).offset, width - 1);
+  app.key("F2", 1);
+  app.key("r", 2);
+  ASSERT_EQ(locate(editor).row, 1u);
+  ASSERT_EQ(locate(editor).offset, 0u);
+  app.key("Escape", 3);
+  ASSERT_EQ(locate(editor).row, 0u);
+  ASSERT_EQ(locate(editor).offset, width - 1);
+}
+
 TEST(screen, wrapping_tabs_wide_characters_and_final_empty_line) {
   szvim::Editor editor(szvim::Text(58, 'a') + U"中\tb\n\n");
   Lines lines(editor);

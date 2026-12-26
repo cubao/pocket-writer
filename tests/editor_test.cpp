@@ -98,6 +98,30 @@ TEST(editor, repeat_change_uses_the_current_object_and_committed_text) {
   ASSERT_EQ(f.e.text(), U"test好 test last");
 }
 
+TEST(editor, ciw_starts_at_first_letter_before_typing_any_replacement) {
+  for (auto word : {View(U"blue"), View(U"x"), View(U"blue_42"), View(U"café"), View(U"cafe\u0301")}) {
+    for (auto suffix : {View(U" sky"), View(U".\nnext"), View(U"")}) {
+      const Text original = U"one " + Text(word) + Text(suffix);
+      for (size_t i = 0; i < word.size(); ++i) {
+        Fixture f(original);
+        f.e.Sync({}, 4 + i, 4 + i);
+        f.Type(U"ciw");
+        ASSERT_EQ(f.e.mode(), Mode::Insert);
+        ASSERT_EQ(f.e.cursor(), 4u);
+        ASSERT_EQ(f.e.text(), U"one " + Text(suffix));
+        f.Key("F2");
+        f.Type(U"red");
+        ASSERT_EQ(f.e.cursor(), 7u);
+        ASSERT_EQ(f.e.text(), U"one red" + Text(suffix));
+        f.Key("Escape");
+        ASSERT_EQ(f.e.cursor(), 6u);
+        f.Type(U"u");
+        ASSERT_EQ(f.e.text(), original);
+      }
+    }
+  }
+}
+
 TEST(editor, repeat_changes_survive_navigation_undo_and_cancel) {
   Fixture f(U"one two three");
   f.Type(U"ciw");

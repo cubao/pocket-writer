@@ -19,12 +19,15 @@ struct Cursor {
 class Lines {
  public:
   explicit Lines(const szvim::Editor& e)
-      : text_(e.text()), width_(kColumns - (e.options().line_numbers ? kGutter : 0)) {}
+      : text_(e.text()),
+        width_(kColumns - (e.options().line_numbers ? kGutter : 0)),
+        insert_(e.mode() == szvim::Mode::Insert ? e.cursor() : szvim::View::npos) {}
   bool next(Line& out);
+  size_t width() const { return width_; }
 
  private:
   szvim::View text_;
-  size_t width_, pos_ = 0, number_ = 1, column_ = 0;
+  size_t width_, insert_, pos_ = 0, number_ = 1, column_ = 0;
 };
 Cursor locate(const szvim::Editor& editor);
 void movePage(szvim::Editor& editor, bool forward);

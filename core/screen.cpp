@@ -224,11 +224,18 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
         rect(x, y - 1, w, 26);
       }
       glyph(x, y, ch, inverse);
-      if (here && e.mode() == szvim::Mode::Insert) rect(x - 1, y, 2, 24);
       if (i < matchEnd || (here && selected)) rect(x, y + 25, w, 2);
       col += cells;
       x += cells * cell;
     }
+  }
+
+  if (e.mode() == szvim::Mode::Insert) {
+    // Point into the cell that the next letter will fill, even between spaces.
+    const int x = origin + int(at.offset) * cell;
+    const int y = body + int(at.row - top) * step;
+    rect(x - 1, y, 2, 24);
+    rect(x - 1, y + 23, 8, 2);
   }
 
   if (!e.composition().raw.empty()) return compose(e.composition(), app);

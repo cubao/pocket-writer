@@ -12,7 +12,11 @@ Kind Class(char32_t c) {
   if ((c >= 0x3400 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff) ||
       (c >= 0x20000 && c <= 0x323af))
     return Kind::Han;
-  if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')
+  // Keep accented Latin words together in both precomposed and decomposed
+  // spellings. The multiplication and division signs remain punctuation.
+  if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+      (c >= 0xc0 && c <= 0x24f && c != 0xd7 && c != 0xf7) || (c >= 0x1e00 && c <= 0x1eff) ||
+      (c >= 0x300 && c <= 0x36f))
     return Kind::Word;
   return Kind::Punct;
 }
