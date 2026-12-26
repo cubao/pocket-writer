@@ -220,6 +220,46 @@ int wordScore(Row row, bool finalWord) {
   return score;
 }
 
+uint32_t read24(const uint8_t* data) {
+  return read16(data) | (uint32_t(data[2]) << 16);
+}
+
+// Only dictionary glyphs (U+4E00..U+9FFF) enter the model. Zero denotes a
+// character outside the compact vocabulary, including rare pronunciations.
+uint16_t code(char32_t ch) {
+  return read16(writer_pinyin + gramCodes + 2 * (ch - 0x4e00));
+}
+
+bool trigram(uint16_t a, uint16_t b, uint16_t c) {
+  if (!a || !b || !c) return false;
+  const auto index = writer_pinyin + gramIndex + a * 3;
+  const auto base = read24(index);
+  const uint32_t key = (uint32_t(b) << 12) | c;
+  uint32_t lo = 0, hi = (read24(index + 3) - base) / 3;
+  while (lo < hi) {
+    const auto mid = lo + (hi - lo) / 2;
+    const auto value = read24(writer_pinyin + base + mid * 3);
+    if (value == key) return true;
+    if (value < key)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  return false;
+}
+
+int collocation(Row left, Row right) {
+  if (left.n == 1 && right.n == 1) return 0;
+  const auto b = code(left.at(left.n - 1)), c = code(right.at(0));
+  if (!b || !c) return 0;
+  // Give one bonus per word boundary. Most retained scores are 63/8,
+  // weighted by 0.25 and converted to the same integer scale as wordScore.
+  if ((left.n > 1 && trigram(code(left.at(left.n - 2)), b, c)) ||
+      (right.n > 1 && trigram(b, c, code(right.at(1)))))
+    return 107;
+  return 0;
+}
+
 template <typename Add>
 void sentences(const Path& path, bool direct, Add add) {
   Beam best[limit]{};
@@ -236,7 +276,7 @@ void sentences(const Path& path, bool direct, Add add) {
         }
         const auto& tail = best[end].steps;
         for (size_t k = 0; k < beamWidth && tail[k].len; ++k) {
-          best[i].offer(hits.row, score + tail[k].score, k);
+          best[i].offer(hits.row, score + tail[k].score + collocation(hits.row, tail[k].row()), k);
         }
       }
     }

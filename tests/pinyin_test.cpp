@@ -101,6 +101,19 @@ TEST(pinyin, sentence_alternatives_are_distinct_and_preserve_pending_keys) {
   ASSERT_EQ(doubleWords.front().consumed, 8);
 }
 
+TEST(pinyin, compact_collocations_rank_both_sides_of_a_word_boundary) {
+  Engine engine;
+  for (auto [key, expected] : {std::pair{"baifenshu", "百分数"},
+                               {"beidaxiyang", "北大西洋"},
+                               {"fujiafei", "附加费"},
+                               {"gongzhengshu", "公证书"}}) {
+    auto choices = engine.Lookup(key);
+    ASSERT(!choices.empty());
+    ASSERT_EQ(choices.front().text, expected);
+    ASSERT_EQ(choices.front().consumed, int(std::string_view(key).size()));
+  }
+}
+
 TEST(pinyin, double_schemes) {
   Engine engine;
   for (auto name :
