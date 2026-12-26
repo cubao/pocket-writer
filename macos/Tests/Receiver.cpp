@@ -22,6 +22,13 @@ bool testReceiver(const char* file, const char* layout) {
   writer::Workspace app(f.docs);
   app.configure("full", layout);
   app.start();
+  writer::Workspace reference(f.docs);
+  reference.configure("full", "dvorak4tzx");
+  const std::string base = R"(`1234567890-=qwertyuiop[]\asdfghjkl;'zxcvbnm,./ )";
+  const std::string shifted = R"(~!@#$%^&*()_+QWERTYUIOP{}|ASDFGHJKL:"ZXCVBNM<>? )";
+  const std::string positions = base + shifted + shifted;
+  if (base.size() != 48 || shifted.size() != 48) return false;
+  size_t checked = 0;
   freeink::KeyboardReports reports;
   uint32_t now = 0;
   bool firstSave = false;
@@ -30,15 +37,19 @@ bool testReceiver(const char* file, const char* layout) {
     freeink::KeyEvent ev;
     while (reports.pop(ev, now)) {
       auto key = writer::editorKey(app, ev);
+      if (checked < positions.size()) {
+        if (key != reference.remap(positions[checked++])) return false;
+        continue;
+      }
       app.key(key, now);
       if (key == "Ctrl+S") firstSave = f.tmp.get("draft.txt") == "你好";
     }
   }
-  return input.eof() && !input.gcount() && !reports.takeOverflow() && firstSave && !app.dirty() &&
-         f.tmp.get("draft.txt") == "你好iU";
+  return input.eof() && !input.gcount() && !reports.takeOverflow() && checked == positions.size() &&
+         firstSave && !app.dirty() && f.tmp.get("draft.txt") == "你好iU";
 }
 
 int main(int argc, char** argv) {
   if (argc != 3 || !testReceiver(argv[1], "") || !testReceiver(argv[2], "qwerty")) return 1;
-  std::cout << "Both layout paths passed the X4 HID, szvim, pinyin and save checks.\n";
+  std::cout << "Both paths passed 95 printable ASCII keys, both Shifts, szvim, pinyin and saving.\n";
 }

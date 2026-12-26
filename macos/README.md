@@ -49,4 +49,4 @@ open "build/mac/Pocket Keys.app"
 - `Sources/Input.swift` 只接收当前应用窗口的按键。Command 快捷键由 Mac 处理，忽略 Mac 自动连发，由接收端处理长按。不会把已上屏的文字或剪贴板内容作为按键发送。
 - `Sources/Keyboard.swift` 生成八字节 HID 状态报告，最多六个普通键和修饰键。应用只保留当前按下状态和短暂的发送队列。发送受阻时等待系统通知，超时或失焦会清空积压并尝试发送全松开状态。
 - `Sources/HIDProfile.swift` 和 `Sources/Peripheral.swift` 使用 [Core Bluetooth 外设接口](https://developer.apple.com/documentation/corebluetooth/cbperipheralmanager) 发布 [HID over GATT](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/hogp-v1-1_1755558551/HOGP_v1.1/out/en/index-en.html)。服务采用[蓝牙基础 UUID 的完整形式](https://developer.apple.com/documentation/corebluetooth/cbuuid)，广播使用 0x1812。报告引用描述符包含报告 ID。报告和引导协议按接收端订阅发送，通知要求加密且仅指定一个接收端。实际配对由 macOS 和接收端决定。
-- 离线测试将 Swift 生成的虚构报告直接喂给固件的 KeyboardReports、szvim 和临时文稿目录，覆盖两种布局、拼音、英文、Ctrl+S 和 Vim 保存。测试不模拟无线链路成功。
+- 离线测试将 Swift 生成的合成按键报告交给固件的 KeyboardReports 和 szvim。在两种 Dvorak (Mod) 组合下逐键比对美式键盘的 95 个可打印 ASCII 字符、左右 Shift，并在临时文稿目录中验证拼音、英文、Ctrl+S 和 Vim 保存。无线链路需另行实测。

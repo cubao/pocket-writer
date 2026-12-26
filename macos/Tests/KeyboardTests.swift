@@ -63,6 +63,18 @@ import Foundation
                 bytes.append(try change(pos, false, mods)!)
                 if mods != 0 { bytes.append(try change()!) }
             }
+            // Exercise each physical ANSI key in row order, independently
+            // of Keys.usage. Receiver.cpp checks the corresponding characters
+            // through the firmware with no Shift, left Shift and right Shift.
+            let rows: [UInt16] = [
+                50, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24,
+                12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 42,
+                0, 1, 2, 3, 5, 4, 38, 40, 37, 41, 39,
+                6, 7, 8, 9, 11, 45, 46, 43, 47, 44, 49,
+            ]
+            for mods: UInt8 in [0, 2, 32] {
+                for position in rows { try key(position, mods) }
+            }
             // US positions f ; f v a s SPACE -> i nihao SPACE.
             for pos: UInt16 in [3, 41, 3, 9, 0, 1, 49] { try key(pos) }
             try key(1, 1) // physical Ctrl+S
