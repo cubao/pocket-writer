@@ -13,6 +13,15 @@ struct Session : test::Fixture {
   void type(std::string_view s) {
     for (char c : s) key(c == 27 ? "Escape" : c == '\n' ? "Enter" : std::string(1, c));
   }
+  void pinyinMenu() {
+    key("F1");
+    for (const auto& item : Workspace::kMenu) {
+      if (item.command == MenuItem::Pinyin) break;
+      key("ArrowDown");
+    }
+    key("Enter");
+    ASSERT_EQ(app.page(), Page::Pinyin);
+  }
 };
 }  // namespace
 
@@ -173,6 +182,73 @@ TEST(workspace, layout_aliases_and_invalid_input) {
   app.configure("full", "dvorak（mod）");
   ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
   ASSERT(app.remap('\0').empty() && app.remap('\x7f').empty());
+}
+
+TEST(workspace, pinyin_menu_examples_match_the_selected_engine) {
+  Session s;
+  auto& w = s.app;
+  w.configure("full", "dvorak4tzx");
+  w.start();
+  for (size_t i = 0; i < std::size(Workspace::kSchemes); ++i) {
+    const auto& scheme = Workspace::kSchemes[i];
+    s.pinyinMenu();
+    if (i) s.key("ArrowDown");
+    ASSERT_EQ(w.choiceIndex(), i);
+    s.key("Enter");
+    ASSERT_EQ(std::string_view(w.scheme()), std::string_view(scheme.id));
+    ASSERT_EQ(&w.pinyin(), &scheme);
+    ASSERT_EQ(std::string_view(w.layout()), "dvorak4tzx");
+    for (const auto& layout : Workspace::kLayouts) {
+      std::string mapped;
+      for (char cap : layout.keycaps(scheme.example)) mapped += layout.map(cap);
+      ASSERT_EQ(mapped, scheme.example);
+    }
+    s.type("i");
+    s.type(scheme.example);
+    const auto& c = w.editor()->composition();
+    ASSERT(!c.candidates.empty());
+    ASSERT_EQ(c.candidates.front().text, "你好");
+    ASSERT_EQ(c.candidates.front().consumed, int(c.raw.size()));
+    s.type("\033\033");
+    ASSERT(!w.dirty());
+  }
+  s.type(":ime ziranma\n");
+  ASSERT_EQ(w.keyLayout().keycaps(w.pinyin().example), ";fvr");
+  s.type(":ime unknown\n");
+  ASSERT_EQ(w.notice(), "未知拼音方案");
+  s.pinyinMenu();
+  ASSERT_EQ(w.choiceIndex(), 1u);
+  s.key("F1");
+  ASSERT_EQ(w.page(), Page::Editor);
+}
+
+TEST(workspace, pinyin_change_keeps_search_and_caret_and_resets_only_stale_candidates) {
+  Session s;
+  auto& w = s.app;
+  w.start();
+  s.type("/vswf");
+  s.pinyinMenu();
+  s.type("j\n");
+  const auto& c = w.editor()->composition();
+  ASSERT_EQ(w.editor()->mode(), szvim::Mode::Search);
+  ASSERT(!c.candidates.empty());
+  ASSERT_EQ(c.candidates.front().text, "中文");
+  s.key("ArrowLeft");
+  s.key("PageDown");
+  ASSERT_EQ(c.caret, 2u);
+  ASSERT_EQ(c.page, 1u);
+  s.pinyinMenu();
+  s.key("Enter");
+  ASSERT_EQ(c.page, 1u);
+  s.pinyinMenu();
+  s.type("k\n");
+  ASSERT_EQ(c.page, 0u);
+  ASSERT_EQ(c.caret, 2u);
+  ASSERT_EQ(c.raw, "vswf");
+  ASSERT(c.candidates.empty());
+  ASSERT(!w.dirty() && w.editor()->search().empty());
+  s.type("\033\033");
+  ASSERT_EQ(w.editor()->mode(), szvim::Mode::Normal);
 }
 
 TEST(workspace, retains_one_text_allocation_between_files) {

@@ -29,6 +29,16 @@ const char* KeyLayout::label() const {
   return id;
 }
 
+std::string KeyLayout::keycaps(std::string_view logical) const {
+  std::string caps;
+  const std::string_view positions(chars);
+  for (char ch : logical) {
+    const auto pos = positions.find(ch);
+    caps += pos == std::string_view::npos ? '?' : static_cast<char>(pos + 32);
+  }
+  return caps;
+}
+
 bool Workspace::setLayout(std::string_view value) {
   // Match shouzibilu's built-in names without allocating a copy of a long command.
   auto matches = [&value](std::string_view name) {
@@ -51,8 +61,15 @@ bool Workspace::setLayout(std::string_view value) {
 }
 
 std::string Workspace::remap(char ascii) const {
-  const char mapped = kLayouts[layout_].map(ascii);
+  const char mapped = keyLayout().map(ascii);
   return mapped ? std::string(1, mapped) : std::string();
+}
+
+size_t Workspace::schemeIndex() const {
+  const std::string_view active = scheme();
+  for (size_t i = 0; i < std::size(kSchemes); ++i)
+    if (active == kSchemes[i].id) return i;
+  return 0;
 }
 
 void Workspace::configure(std::string_view scheme, std::string_view layout) {
@@ -299,8 +316,12 @@ void Workspace::menuKey(const std::string& key) {
       request(Action::Sync);
       break;
     case MenuItem::Layout:
-      layoutChoice_ = layout_;
+      choice_ = layout_;
       page_ = Page::Layout;
+      break;
+    case MenuItem::Pinyin:
+      choice_ = schemeIndex();
+      page_ = Page::Pinyin;
       break;
     case MenuItem::Refresh:
       request(Action::Refresh);
@@ -311,20 +332,38 @@ void Workspace::menuKey(const std::string& key) {
   }
 }
 
-void Workspace::layoutKey(const std::string& key) {
-  if (up(key) && layoutChoice_) --layoutChoice_;
-  if (down(key) && layoutChoice_ + 1 < std::size(kLayouts)) ++layoutChoice_;
+void Workspace::choiceKey(const std::string& key) {
+  const bool layout = page_ == Page::Layout;
+  const auto total = layout ? std::size(kLayouts) : std::size(kSchemes);
+  if (up(key) && choice_) --choice_;
+  if (down(key) && choice_ + 1 < total) ++choice_;
   if (key == "Escape") page_ = Page::Menu;
   if (key == "F1") page_ = previous_;
   if (key != "Enter") return;
-  layout_ = layoutChoice_;
   page_ = previous_;
-  notice_ = std::string("键盘布局  ") + layoutLabel();
+  if (layout) {
+    layout_ = choice_;
+    notice_ = std::string("键盘布局  ") + layoutLabel();
+    return;
+  }
+  selectScheme(kSchemes[choice_].id);
+}
+
+void Workspace::selectScheme(std::string_view id) {
+  if (!id.empty() && id != scheme()) {
+    if (!engine_.setScheme(id)) {
+      notice_ = "未知拼音方案";
+      return;
+    }
+    if (editor_ && !editor_->composition().raw.empty()) editor_->Recompose(engine_);
+  }
+  if (!editor_ || editor_->composition().raw.empty())
+    notice_ = std::string("拼音方案  ") + pinyin().label + "  " + scheme();
 }
 
 void Workspace::request(Action action) {
   if (page_ == Page::Suspended) return;
-  if (page_ == Page::Menu || page_ == Page::Layout) page_ = previous_;
+  if (page_ == Page::Menu || page_ == Page::Layout || page_ == Page::Pinyin) page_ = previous_;
   if (action == Action::Sleep || action == Action::Sync) {
     if (prompt_ || page_ == Page::Trash) {
       notice_ = "请先完成文件操作";
@@ -390,10 +429,7 @@ void Workspace::command(std::string cmd) {
   } else if (op == ":restore") {
     if (report(docs_.restore(filename(arg), &io_))) notice_ = "文稿已恢复";
   } else if (op == ":ime") {
-    if (arg.empty() || engine_.setScheme(arg))
-      notice_ = std::string("拼音 ") + scheme();
-    else
-      notice_ = "未知拼音方案";
+    selectScheme(arg);
   } else if (op == ":layout") {
     if (arg.empty() || setLayout(arg))
       notice_ = std::string("键盘布局  ") + layoutLabel();
@@ -415,7 +451,7 @@ void Workspace::key(const std::string& key, uint32_t now) {
   if (page_ == Page::Suspended || key.empty()) return;
   notice_.clear();
   if (page_ == Page::Menu) return menuKey(key);
-  if (page_ == Page::Layout) return layoutKey(key);
+  if (page_ == Page::Layout || page_ == Page::Pinyin) return choiceKey(key);
   if (page_ == Page::New || page_ == Page::Rename || page_ == Page::Trash) return promptKey(key);
   if (key == "F1") {
     previous_ = page_;

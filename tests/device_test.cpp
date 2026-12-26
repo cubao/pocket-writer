@@ -28,14 +28,17 @@ struct X4 : test::Fixture {
     if (device.changed()) device.paint(frame);
   }
   void press(Button b) { device.button(b, now++); }
-  void layouts() {
+  void choose(MenuItem::Command command) {
     press(Button::Confirm);
     for (const auto& item : Workspace::kMenu) {
-      if (item.command == MenuItem::Layout) break;
+      if (item.command == command) break;
       press(Button::Down);
     }
     press(Button::Confirm);
     tick();
+  }
+  void layouts() {
+    choose(MenuItem::Layout);
     ASSERT_EQ(device.app().page(), Page::Layout);
   }
   void sync() {
@@ -62,7 +65,7 @@ TEST(device, default_dvorak_mod_and_saved_layout_override) {
   ASSERT_EQ(std::string(app.layoutLabel()), "Dvorak (Mod)");
   ASSERT_EQ(app.remap('f'), "i");
   fresh.layouts();
-  ASSERT_EQ(app.layoutChoice(), 2u);
+  ASSERT_EQ(app.choiceIndex(), 2u);
   fresh.press(Button::Up);
   fresh.press(Button::Up);
   fresh.press(Button::Confirm);
@@ -83,7 +86,7 @@ TEST(device, layout_preview_cancel_and_apply_without_a_keyboard) {
   s.press(Button::Down);
   s.press(Button::Down);
   s.tick();
-  ASSERT_EQ(std::string(Workspace::kLayouts[app.layoutChoice()].label()), "Dvorak (Mod)");
+  ASSERT_EQ(std::string(Workspace::kLayouts[app.choiceIndex()].label()), "Dvorak (Mod)");
   ASSERT_EQ(app.remap('f'), "f");
   ASSERT(s.pixels != before);
   s.press(Button::Back);
@@ -100,7 +103,7 @@ TEST(device, layout_preview_cancel_and_apply_without_a_keyboard) {
   ASSERT_EQ(app.remap('Q'), ":");
   ASSERT(!app.dirty() && !s.device.connected());
   s.layouts();
-  ASSERT_EQ(app.layoutChoice(), 2u);
+  ASSERT_EQ(app.choiceIndex(), 2u);
   s.press(Button::Down);
   s.press(Button::Sleep);
   s.tick();
@@ -139,6 +142,56 @@ TEST(device, layout_change_keeps_chinese_preedit_and_file_selection) {
   ASSERT_EQ(app.selected(), 1u);
   ASSERT_EQ(std::string(app.layout()), "dvorak");
   ASSERT_EQ(s.tmp.get("draft.txt"), "你好世界");
+}
+
+TEST(device, switch_to_ziranma_without_losing_the_unmatched_preedit) {
+  X4 s;
+  const auto& app = s.device.app();
+  s.type("ivswf");
+  const auto& ime = app.editor()->composition();
+  ASSERT_EQ(ime.raw, "vswf");
+  ASSERT(ime.candidates.empty());
+  const auto before = s.pixels;
+  s.choose(MenuItem::Pinyin);
+  ASSERT_EQ(app.page(), Page::Pinyin);
+  ASSERT_EQ(app.choiceIndex(), 0u);
+  s.press(Button::Down);
+  s.tick();
+  ASSERT_EQ(std::string_view(Workspace::kSchemes[app.choiceIndex()].id), "ziranma");
+  ASSERT_EQ(std::string_view(app.scheme()), "full");
+  ASSERT(ime.candidates.empty());
+  s.press(Button::Back);
+  ASSERT_EQ(app.page(), Page::Menu);
+  s.press(Button::Back);
+  s.tick();
+  ASSERT_EQ(s.pixels, before);
+
+  s.choose(MenuItem::Pinyin);
+  s.press(Button::Right);
+  s.press(Button::Confirm);
+  s.tick();
+  ASSERT_EQ(app.page(), Page::Editor);
+  ASSERT_EQ(std::string_view(app.scheme()), "ziranma");
+  ASSERT_EQ(std::string_view(app.layout()), "qwerty");
+  ASSERT_EQ(ime.raw, "vswf");
+  ASSERT_EQ(ime.caret, 4u);
+  ASSERT(!app.dirty() && app.editor()->text().empty());
+  ASSERT(!ime.candidates.empty());
+  ASSERT_EQ(ime.candidates.front().text, "中文");
+  // Both rows have numbered choices on the actual single-buffer display.
+  for (int y : {419, 449}) ASSERT_EQ(s.pixels[y * (Screen::width / 8) + 2], 0u);
+  s.type(" ");
+  ASSERT_EQ(app.editor()->text(), U"中文");
+  s.choose(MenuItem::Pinyin);
+  ASSERT_EQ(app.choiceIndex(), 1u);
+  s.press(Button::Up);
+  s.press(Button::Sleep);
+  s.tick();
+  ASSERT_EQ(s.device.mode(), M::Sleep);
+  ASSERT_EQ(s.tmp.get("draft.txt"), "中文");
+  Workspace restored(s.docs);
+  restored.configure(app.scheme(), app.layout());
+  ASSERT_EQ(std::string_view(restored.scheme()), "ziranma");
 }
 
 TEST(device, physical_pairing_prioritizes_hid) {

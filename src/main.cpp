@@ -234,9 +234,10 @@ void loop() {
     return;
   }
   const auto now = millis();
-  // Both a front-panel confirmation and a :layout command can change the
-  // active layout. Previewing a row leaves it untouched and never writes NVS.
+  // The menus and :layout / :ime change preferences only on confirmation.
+  // Both views point to static names, so previewing a row never writes NVS.
   const std::string_view previousLayout = device.app().layout();
+  const std::string_view previousScheme = device.app().scheme();
   input(now);
   if (!mounted || trial == Trial::Armed) {
     delay(10);
@@ -251,7 +252,8 @@ void loop() {
     sleepDevice();
     return;
   }
-  if (lastMode != device.mode() || previousLayout != device.app().layout() || now - checked >= 5000) {
+  if (lastMode != device.mode() || previousLayout != device.app().layout() ||
+      previousScheme != device.app().scheme() || now - checked >= 5000) {
     if (lastMode != device.mode()) memory(device.mode() == Device::Mode::Sharing ? "wifi" : "transition");
     lastMode = device.mode();
     checked = now;

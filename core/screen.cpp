@@ -130,8 +130,9 @@ void Screen::field(szvim::View text, size_t cursor, int y) {
   rect(left + std::min(visible, kColumns - 1) * cell - 1, y, 2, 24);
 }
 
-void Screen::compose(const szvim::Composition& c, std::string_view notice) {
+void Screen::compose(const szvim::Composition& c, const Workspace& app) {
   constexpr int y = 389;
+  std::string_view notice = app.notice();
   if (notice.empty() && c.raw.size() == szvim::Engine::kMaxInput)
     notice = "拼音已达上限，请先选词或按 Enter 保留字母";
   if (!notice.empty()) {
@@ -145,10 +146,20 @@ void Screen::compose(const szvim::Composition& c, std::string_view notice) {
   if (parts.size() > 2)
     for (size_t i = 1; i < parts.size(); ++i)
       rect(left + parts[i - 1] * cell, y + 25, (parts[i] - parts[i - 1]) * cell - 3, 1);
-  auto paging = count(c.page + 1, c.pages()) + "  [ ]";
-  print(right - pixels(paging), y, paging);
+  // Keep the active scheme visible even when preedit replaces the status line.
+  const auto& scheme = app.pinyin();
+  std::string badge = c.dynamic() ? "" : scheme.label;
+  if (c.pages() > 1) {
+    badge += "  " + count(c.page + 1, c.pages());
+    if (left + int(c.raw.size() + 6) * cell + pixels(badge) <= right) badge += "  [ ]";
+  }
+  print(right - pixels(badge), y, badge);
   if (c.candidates.empty()) {
-    print(left, 429, "继续输入拼音，回车保留原文，Esc 取消");
+    if (c.dynamic()) return print(left, 429, "没有匹配项    Esc 取消");
+    if (!c.caret) return print(left, 429, "光标前没有拼音    End 移到末尾    Esc 取消");
+    auto hint = std::string("示例  你好  ") + scheme.example;
+    if (!app.prompt()) hint += "   F1 菜单切换方案";
+    print(left, 429, hint + "   Enter 保留字母   Esc 取消");
     return;
   }
   const size_t first = c.page * szvim::Composition::page_size;
@@ -220,7 +231,7 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
     }
   }
 
-  if (!e.composition().raw.empty()) return compose(e.composition(), app.notice());
+  if (!e.composition().raw.empty()) return compose(e.composition(), app);
   if (e.mode() == szvim::Mode::Command || e.mode() == szvim::Mode::Search) {
     auto prompt = e.command();
     if (e.mode() == szvim::Mode::Search) prompt = (e.backwards() ? U"?" : U"/") + e.search();
@@ -229,7 +240,7 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
     return;
   }
   auto status = "行 " + to_string(at.number) + "  列 " + to_string(at.column + 1) + "   " +
-                count(text.size(), szvim::Editor::kMaxText) + " 字符   " + app.scheme() + "  " +
+                count(text.size(), szvim::Editor::kMaxText) + " 字符   " + app.pinyin().label + "  " +
                 app.layoutLabel();
   auto hint = app.notice();
   if (hint.empty() && app.saveFailed()) hint = "保存失败，修改仍在内存中。请重试或用 :w 新文件名";
@@ -248,7 +259,7 @@ void Screen::files(const Workspace& app) {
     rect(left, body + step * 4, right - left, 1);
     row(6, "支持 .txt 和 .md，省略扩展名时自动加 .txt");
     row(8, prompt->english() ? "英文输入" : "中文输入");
-    if (!prompt->composition().raw.empty()) return compose(prompt->composition(), app.notice());
+    if (!prompt->composition().raw.empty()) return compose(prompt->composition(), app);
     return footer(app.notice(), "Enter 确定    F2 中英    Esc 取消");
   }
   const size_t first = app.selected() / kRows * kRows;
@@ -263,10 +274,10 @@ void Screen::files(const Workspace& app) {
 void Screen::keyboardLayout(const Workspace& app) {
   begin("键盘布局", std::string("当前  ") + app.layoutLabel());
   for (size_t i = 0; i < std::size(Workspace::kLayouts); ++i)
-    row(i, Workspace::kLayouts[i].label(), i == app.layoutChoice());
+    row(i, Workspace::kLayouts[i].label(), i == app.choiceIndex());
 
   // Draw the unshifted keys from the same table that decodes physical HID presses.
-  const auto& preview = Workspace::kLayouts[app.layoutChoice()];
+  const auto& preview = Workspace::kLayouts[app.choiceIndex()];
   rect(left, 163, right - left, 1);
   print(left + cell, 172, std::string("键位预览    ") + preview.label());
   constexpr std::string_view keys[] = {"`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./"};
@@ -282,6 +293,20 @@ void Screen::keyboardLayout(const Workspace& app) {
     }
   }
   footer("布局用于 Vim、拼音和英文输入。Ctrl 组合键保留原键位。",
+         "上下选择    确认 / Enter 应用    返回 / Esc 取消");
+}
+
+void Screen::pinyin(const Workspace& app) {
+  begin("拼音方案", std::string("当前  ") + app.pinyin().label);
+  static_assert(std::size(Workspace::kSchemes) <= kRows);
+  for (size_t i = 0; i < std::size(Workspace::kSchemes); ++i) {
+    const auto& item = Workspace::kSchemes[i];
+    row(i, std::string(item.label) + (i ? "双拼" : ""), i == app.choiceIndex(),
+        std::string(":ime ") + item.id);
+  }
+  const auto& preview = Workspace::kSchemes[app.choiceIndex()];
+  const auto caps = app.keyLayout().keycaps(preview.example);
+  footer(std::string("你好    ") + preview.example + "      " + app.layoutLabel() + " 美式键帽    " + caps,
          "上下选择    确认 / Enter 应用    返回 / Esc 取消");
 }
 
@@ -304,12 +329,16 @@ void Screen::draw(const Workspace& app, bool connected) {
       begin("口袋写字机", bt);
       for (size_t i = 0; i < std::size(Workspace::kMenu); ++i) {
         const auto& item = Workspace::kMenu[i];
-        row(i + 1, item.label, i == app.menuIndex(),
-            item.command == MenuItem::Layout ? app.layoutLabel() : "");
+        const char* detail = "";
+        if (item.command == MenuItem::Layout) detail = app.layoutLabel();
+        if (item.command == MenuItem::Pinyin) detail = app.pinyin().label;
+        row(i + 1, item.label, i == app.menuIndex(), detail);
       }
       return footer(app.notice(), "上下选择    确认 / Enter 打开    返回 / Esc 取消");
     case Page::Layout:
       return keyboardLayout(app);
+    case Page::Pinyin:
+      return pinyin(app);
     case Page::New:
       begin("新建文稿", bt);
       break;

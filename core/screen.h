@@ -21,10 +21,11 @@ class Screen {
   void glyph(int x, int y, char32_t ch, bool inverse = false);
   void print(int x, int y, std::string_view s, int right = 784, bool inverse = false);
   void field(szvim::View text, size_t cursor, int y);
-  void compose(const szvim::Composition& c, std::string_view notice);
+  void compose(const szvim::Composition& c, const Workspace& app);
   void editor(const Workspace& app, const szvim::Editor& e);
   void files(const Workspace& app);
   void keyboardLayout(const Workspace& app);
+  void pinyin(const Workspace& app);
 
   uint8_t* pixels_;
 };
