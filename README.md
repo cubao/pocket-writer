@@ -41,6 +41,16 @@ build/host/pocket-writer --root "$demo" --serve 8080
 
 只接入一把支持认证配对的 **BLE HID 键盘**，最多记住 4 台。请看规格中的 **Bluetooth Low Energy** 或 **HOGP** 和配对方式。蓝牙版本号不足以判断协议。[ESP32-C3](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-guides/bt-architecture/overview.html) 无法连接经典蓝牙键盘。无认证配对或专用 NKRO 报告的键盘也可能无法使用。扫描结果中右键重扫，左键可忘记已配对的键盘，返回键取消。X4 Pro、X4 Classic 和 X3 不在构建范围内。
 
+### 选择键盘布局
+
+在正文页按机身**确认**，进入 **键盘布局**，用上下键预览 **QWERTY、Dvorak、Dvorak (Mod)、Colemak**。右上角显示正在用的布局。按确认应用，按返回取消。无需连接键盘，正文和未上屏的拼音都会保留。X4 会把确认后的布局存入 NVS。模拟器可用 `F4` 确认、`F7 / F8` 上下选择、`F3` 返回。
+
+![模拟器显示的 Dvorak 修改版键位预览，当前仍使用 QWERTY](docs/images/layout.png)
+
+**Dvorak (Mod)** 沿用手自笔录的 `dvorak4tzx`。在默认全拼下，按美式 QWERTY 键帽位置敲 `f;fvas` 再按空格，相当于按 `i` 进入插入模式、输入 `nihao` 并选出「你好」。按 `Esc` 后，依次按 `Shift+Q`、逗号、回车执行 `:w`。Ctrl 组合键保留物理位置，仍可按原来的 `Ctrl+S` 保存。
+
+早期固件 `81a5eab` 可用 `:layout dvorak-mod` 或 `:layout dvorak4tzx`，没有选择页。新版也接受 `:layout dvorak(mod)`，单独输入 `:layout` 查看当前布局。
+
 ### 操作速查
 
 | 场景 | 按键或命令 |
@@ -56,7 +66,7 @@ build/host/pocket-writer --root "$demo" --serve 8080
 | 保存和退出 | `:w` 保存，`:w copy` 另存并切到新稿，`:wq` 或 `:x` 保存后返回列表。`:q` 拒绝丢弃改动，`:q!` 只放弃**最近一次保存之后**的修改 |
 | 设置 | `:set nu`、`:set nonu`、`:set et`、`:set noet`。制表宽度为 4 列 |
 
-`:ime xiaohe` 切到小鹤双拼，`:ime full` 回到全拼。另有 `ziranma`、`microsoft`、`sogou`、`smartabc`、`jiajia`、`ziguang`、`guobiao`、`shoudao`。`:layout` 支持 `qwerty`、`dvorak`、`dvorak4tzx`（别名 `dvorak-mod`）和 `colemak`。X4 将方案和布局存入 NVS。会话内的选词学习只留在内存。
+`:ime xiaohe` 切到小鹤双拼，`:ime full` 回到全拼。另有 `ziranma`、`microsoft`、`sogou`、`smartabc`、`jiajia`、`ziguang`、`guobiao`、`shoudao`。拼音方案与[键盘布局](#选择键盘布局)分别设置。X4 将拼音方案存入 NVS。会话内的选词学习只留在内存。
 
 ### 本地保存与容量
 
