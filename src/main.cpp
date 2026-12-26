@@ -11,6 +11,7 @@
 #include <esp_system.h>
 
 #include <cstring>
+#include <string_view>
 
 #include "boot_recovery.h"
 #include "device.h"
@@ -225,6 +226,9 @@ void loop() {
     return;
   }
   const auto now = millis();
+  // Both a front-panel confirmation and a :layout command can change the
+  // active layout. Previewing a row leaves it untouched and never writes NVS.
+  const std::string_view previousLayout = device.app().layout();
   input(now);
   if (!mounted || trial == Trial::Armed) {
     delay(10);
@@ -239,7 +243,7 @@ void loop() {
     sleepDevice();
     return;
   }
-  if (lastMode != device.mode() || now - checked >= 5000) {
+  if (lastMode != device.mode() || previousLayout != device.app().layout() || now - checked >= 5000) {
     if (lastMode != device.mode()) memory(device.mode() == Device::Mode::Sharing ? "wifi" : "transition");
     lastMode = device.mode();
     checked = now;

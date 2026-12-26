@@ -229,7 +229,8 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
     return;
   }
   auto status = "行 " + to_string(at.number) + "  列 " + to_string(at.column + 1) + "   " +
-                count(text.size(), szvim::Editor::kMaxText) + " 字符   " + app.scheme() + "  " + app.layout();
+                count(text.size(), szvim::Editor::kMaxText) + " 字符   " + app.scheme() + "  " +
+                app.layoutLabel();
   auto hint = app.notice();
   if (hint.empty() && app.saveFailed()) hint = "保存失败，修改仍在内存中。请重试或用 :w 新文件名";
   if (hint.empty() && !e.message().empty()) hint = szvim::Encode(e.message());
@@ -259,6 +260,31 @@ void Screen::files(const Workspace& app) {
          "n 新建    r 重命名    d 移入回收站    u 恢复");
 }
 
+void Screen::keyboardLayout(const Workspace& app) {
+  begin("键盘布局", std::string("当前  ") + app.layoutLabel());
+  for (size_t i = 0; i < std::size(Workspace::kLayouts); ++i)
+    row(i, Workspace::kLayouts[i].label(), i == app.layoutChoice());
+
+  // Draw the unshifted keys from the same table that decodes physical HID presses.
+  const auto& preview = Workspace::kLayouts[app.layoutChoice()];
+  rect(left, 163, right - left, 1);
+  print(left + cell, 172, std::string("键位预览    ") + preview.label());
+  constexpr std::string_view keys[] = {"`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./"};
+  constexpr int offset[] = {0, 27, 41, 68};
+  for (size_t r = 0; r < std::size(keys); ++r) {
+    int x = 37 + offset[r];
+    const int y = 205 + int(r) * 43;
+    for (char key : keys[r]) {
+      rect(x, y, 48, 36);
+      rect(x + 1, y + 1, 46, 34, false);
+      glyph(x + 18, y + 6, preview.map(key));
+      x += 54;
+    }
+  }
+  footer("布局用于 Vim、拼音和英文输入。Ctrl 组合键保留原键位。",
+         "上下选择    确认 / Enter 应用    返回 / Esc 取消");
+}
+
 void Screen::draw(const Workspace& app, bool connected) {
   const std::string bt = connected ? "已连接" : "未连接";
   switch (app.page()) {
@@ -276,9 +302,14 @@ void Screen::draw(const Workspace& app, bool connected) {
     }
     case Page::Menu:
       begin("口袋写字机", bt);
-      for (size_t i = 0; i < std::size(Workspace::kMenu); ++i)
-        row(i + 1, Workspace::kMenu[i], i == app.menuIndex());
+      for (size_t i = 0; i < std::size(Workspace::kMenu); ++i) {
+        const auto& item = Workspace::kMenu[i];
+        row(i + 1, item.label, i == app.menuIndex(),
+            item.command == MenuItem::Layout ? app.layoutLabel() : "");
+      }
       return footer(app.notice(), "上下选择    确认 / Enter 打开    返回 / Esc 取消");
+    case Page::Layout:
+      return keyboardLayout(app);
     case Page::New:
       begin("新建文稿", bt);
       break;

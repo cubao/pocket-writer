@@ -24,6 +24,7 @@ class Screen {
   void compose(const szvim::Composition& c, std::string_view notice);
   void editor(const Workspace& app, const szvim::Editor& e);
   void files(const Workspace& app);
+  void keyboardLayout(const Workspace& app);
 
   uint8_t* pixels_;
 };

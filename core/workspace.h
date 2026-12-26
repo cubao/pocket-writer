@@ -5,8 +5,20 @@
 #include "storage.h"
 
 namespace writer {
-enum class Page { Editor, Files, Menu, New, Rename, Trash, Suspended };
+enum class Page { Editor, Files, Menu, Layout, New, Rename, Trash, Suspended };
 enum class Action { None, Keyboard, Sync, Sleep, Refresh };
+
+struct MenuItem {
+  enum Command { Back, Save, Files, New, Keyboard, Sync, Layout, Refresh, Sleep } command;
+  const char* label;
+};
+
+struct KeyLayout {
+  const char* id;
+  const char* chars;
+  const char* label() const;
+  char map(char ascii) const { return ascii >= 32 && ascii <= 126 ? chars[ascii - 32] : 0; }
+};
 
 class Workspace {
  public:
@@ -33,14 +45,21 @@ class Workspace {
   size_t selected() const { return index_; }
   size_t menuIndex() const { return menu_; }
   const char* scheme() const { return engine_.scheme(); }
-  const char* layout() const;
+  const char* layout() const { return kLayouts[layout_].id; }
+  const char* layoutLabel() const { return kLayouts[layout_].label(); }
+  size_t layoutChoice() const { return layoutChoice_; }
   void configure(std::string_view scheme, std::string_view layout);
   std::string remap(char ascii) const;
 
   static constexpr uint32_t kIdleSave = 2000;
   static constexpr uint32_t kContinuousSave = 15000;
-  static constexpr const char* kMenu[] = {"返回",     "保存文稿",   "文稿列表", "新建文稿",
-                                          "蓝牙键盘", "Wi-Fi 同步", "全屏刷新", "保存并休眠"};
+  static constexpr MenuItem kMenu[] = {
+      {MenuItem::Back, "返回"},       {MenuItem::Save, "保存文稿"},     {MenuItem::Files, "文稿列表"},
+      {MenuItem::New, "新建文稿"},    {MenuItem::Keyboard, "蓝牙键盘"}, {MenuItem::Sync, "Wi-Fi 同步"},
+      {MenuItem::Layout, "键盘布局"}, {MenuItem::Refresh, "全屏刷新"},  {MenuItem::Sleep, "保存并休眠"}};
+  static constexpr KeyLayout kLayouts[] = {
+#include "../assets/layouts.inc"
+  };
 
  private:
   bool report(Error error);
@@ -53,6 +72,7 @@ class Workspace {
   void promptKey(const std::string& key);
   void filesKey(const std::string& key);
   void menuKey(const std::string& key);
+  void layoutKey(const std::string& key);
   void command(std::string cmd);
   void cycle(bool forward);
   bool setLayout(std::string_view value);
@@ -68,7 +88,7 @@ class Workspace {
   Page previous_ = Page::Files;
   Action action_ = Action::None;
   std::vector<FileInfo> files_;
-  size_t index_ = 0, menu_ = 0, layout_ = 0;
+  size_t index_ = 0, menu_ = 0, layout_ = 0, layoutChoice_ = 0;
   std::string name_, version_, notice_, pending_, lastTrash_;
   Format style_;
   size_t saved_ = 0, resumeCursor_ = 0;

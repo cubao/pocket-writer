@@ -28,6 +28,16 @@ struct X4 : test::Fixture {
     if (device.changed()) device.paint(frame);
   }
   void press(Button b) { device.button(b, now++); }
+  void layouts() {
+    press(Button::Confirm);
+    for (const auto& item : Workspace::kMenu) {
+      if (item.command == MenuItem::Layout) break;
+      press(Button::Down);
+    }
+    press(Button::Confirm);
+    tick();
+    ASSERT_EQ(device.app().page(), Page::Layout);
+  }
   void sync() {
     press(Button::Confirm);
     for (int i = 0; i < 5; ++i) press(Button::Down);
@@ -45,6 +55,73 @@ struct X4 : test::Fixture {
   }
 };
 }  // namespace
+
+TEST(device, layout_preview_cancel_and_apply_without_a_keyboard) {
+  X4 s;
+  const auto& app = s.device.app();
+  ASSERT(!s.device.connected());
+  s.layouts();
+  const auto before = s.pixels;
+  s.press(Button::Down);
+  s.press(Button::Down);
+  s.tick();
+  ASSERT_EQ(std::string(Workspace::kLayouts[app.layoutChoice()].label()), "Dvorak (Mod)");
+  ASSERT_EQ(app.remap('f'), "f");
+  ASSERT(s.pixels != before);
+  s.press(Button::Back);
+  ASSERT_EQ(app.page(), Page::Menu);
+  s.press(Button::Confirm);
+  s.tick();
+  ASSERT_EQ(s.pixels, before);
+  s.press(Button::Right);
+  s.press(Button::Right);
+  s.press(Button::Confirm);
+  ASSERT_EQ(app.page(), Page::Editor);
+  ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
+  ASSERT_EQ(app.remap('f'), "i");
+  ASSERT_EQ(app.remap('Q'), ":");
+  ASSERT(!app.dirty() && !s.device.connected());
+  s.layouts();
+  ASSERT_EQ(app.layoutChoice(), 2u);
+  s.press(Button::Down);
+  s.press(Button::Sleep);
+  s.tick();
+  ASSERT_EQ(s.device.mode(), M::Sleep);
+  ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
+  Workspace restored(s.docs);
+  restored.configure(app.scheme(), app.layout());
+  ASSERT_EQ(std::string(restored.layoutLabel()), "Dvorak (Mod)");
+  ASSERT_EQ(restored.remap('f'), "i");
+}
+
+TEST(device, layout_change_keeps_chinese_preedit_and_file_selection) {
+  X4 s;
+  const auto& app = s.device.app();
+  s.type("inihao shijie");
+  s.layouts();
+  s.press(Button::Down);
+  s.press(Button::Down);
+  s.press(Button::Confirm);
+  ASSERT_EQ(app.editor()->text(), U"你好");
+  ASSERT_EQ(app.editor()->composition().raw, "shijie");
+  s.type(" ");
+  ASSERT_EQ(app.editor()->text(), U"你好世界");
+  s.tmp.put("other.txt", "another");
+  s.press(Button::Left);
+  s.press(Button::Down);
+  ASSERT_EQ(app.page(), Page::Files);
+  ASSERT_EQ(app.selected(), 1u);
+  s.press(Button::Menu);
+  for (int i = 0; i < 6; ++i) s.press(Button::Down);
+  s.press(Button::Confirm);
+  ASSERT_EQ(app.page(), Page::Layout);
+  s.press(Button::Up);
+  s.press(Button::Confirm);
+  ASSERT_EQ(app.page(), Page::Files);
+  ASSERT_EQ(app.selected(), 1u);
+  ASSERT_EQ(std::string(app.layout()), "dvorak");
+  ASSERT_EQ(s.tmp.get("draft.txt"), "你好世界");
+}
 
 TEST(device, physical_pairing_prioritizes_hid) {
   X4 s;

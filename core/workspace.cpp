@@ -7,14 +7,6 @@
 
 namespace writer {
 namespace {
-struct Layout {
-  const char* name;
-  const char* chars;
-};
-constexpr Layout layouts[] = {
-#include "../assets/layouts.inc"
-};
-
 std::string filename(std::string value) {
   if (!value.empty() && value.find('.') == std::string::npos) value += ".txt";
   return value;
@@ -28,14 +20,30 @@ bool down(const std::string& key) {
 }
 }  // namespace
 
-const char* Workspace::layout() const {
-  return layouts[layout_].name;
+const char* KeyLayout::label() const {
+  const std::string_view name(id);
+  if (name == "qwerty") return "QWERTY";
+  if (name == "dvorak") return "Dvorak";
+  if (name == "dvorak4tzx") return "Dvorak (Mod)";
+  if (name == "colemak") return "Colemak";
+  return id;
 }
 
 bool Workspace::setLayout(std::string_view value) {
-  if (value == "dvorak-mod") value = "dvorak4tzx";
-  for (size_t i = 0; i < std::size(layouts); ++i) {
-    if (value != layouts[i].name) continue;
+  // Match shouzibilu's built-in names without allocating a copy of a long command.
+  auto matches = [&value](std::string_view name) {
+    return value.size() == name.size() &&
+           std::equal(value.begin(), value.end(), name.begin(), [](char c, char lower) {
+             return (c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c) == lower;
+           });
+  };
+  if (matches("dvorak-mod") || matches("dvorak(mod)") || matches("dvorak (mod)") || matches("dvorak_mod") ||
+      matches("dvorakmod") || matches("dvorak（mod）"))
+    value = "dvorak4tzx";
+  else if (matches("colmak"))
+    value = "colemak";
+  for (size_t i = 0; i < std::size(kLayouts); ++i) {
+    if (!matches(kLayouts[i].id)) continue;
     layout_ = i;
     return true;
   }
@@ -43,8 +51,8 @@ bool Workspace::setLayout(std::string_view value) {
 }
 
 std::string Workspace::remap(char ascii) const {
-  if (ascii < 32 || ascii > 126) return {};
-  return std::string(1, layouts[layout_].chars[ascii - 32]);
+  const char mapped = kLayouts[layout_].map(ascii);
+  return mapped ? std::string(1, mapped) : std::string();
 }
 
 void Workspace::configure(std::string_view scheme, std::string_view layout) {
@@ -271,35 +279,52 @@ void Workspace::menuKey(const std::string& key) {
   if (key == "Escape" || key == "F1") page_ = previous_;
   if (key != "Enter") return;
   page_ = previous_;
-  switch (menu_) {
-    case 1:
+  switch (kMenu[menu_].command) {
+    case MenuItem::Back:
+      break;
+    case MenuItem::Save:
       if (save()) notice_ = "已保存";
       break;
-    case 2:
+    case MenuItem::Files:
       browse();
       break;
-    case 3:
+    case MenuItem::New:
       browse();
       if (page_ == Page::Files) beginPrompt(Page::New);
       break;
-    case 4:
+    case MenuItem::Keyboard:
       request(Action::Keyboard);
       break;
-    case 5:
+    case MenuItem::Sync:
       request(Action::Sync);
       break;
-    case 6:
+    case MenuItem::Layout:
+      layoutChoice_ = layout_;
+      page_ = Page::Layout;
+      break;
+    case MenuItem::Refresh:
       request(Action::Refresh);
       break;
-    case 7:
+    case MenuItem::Sleep:
       request(Action::Sleep);
       break;
   }
 }
 
+void Workspace::layoutKey(const std::string& key) {
+  if (up(key) && layoutChoice_) --layoutChoice_;
+  if (down(key) && layoutChoice_ + 1 < std::size(kLayouts)) ++layoutChoice_;
+  if (key == "Escape") page_ = Page::Menu;
+  if (key == "F1") page_ = previous_;
+  if (key != "Enter") return;
+  layout_ = layoutChoice_;
+  page_ = previous_;
+  notice_ = std::string("键盘布局  ") + layoutLabel();
+}
+
 void Workspace::request(Action action) {
   if (page_ == Page::Suspended) return;
-  if (page_ == Page::Menu) page_ = previous_;
+  if (page_ == Page::Menu || page_ == Page::Layout) page_ = previous_;
   if (action == Action::Sleep || action == Action::Sync) {
     if (prompt_ || page_ == Page::Trash) {
       notice_ = "请先完成文件操作";
@@ -371,7 +396,7 @@ void Workspace::command(std::string cmd) {
       notice_ = "未知拼音方案";
   } else if (op == ":layout") {
     if (arg.empty() || setLayout(arg))
-      notice_ = std::string("键位 ") + layout();
+      notice_ = std::string("键盘布局  ") + layoutLabel();
     else
       notice_ = "未知键盘布局";
   } else if (cmd == ":sync")
@@ -390,6 +415,7 @@ void Workspace::key(const std::string& key, uint32_t now) {
   if (page_ == Page::Suspended || key.empty()) return;
   notice_.clear();
   if (page_ == Page::Menu) return menuKey(key);
+  if (page_ == Page::Layout) return layoutKey(key);
   if (page_ == Page::New || page_ == Page::Rename || page_ == Page::Trash) return promptKey(key);
   if (key == "F1") {
     previous_ = page_;

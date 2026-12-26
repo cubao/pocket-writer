@@ -91,3 +91,43 @@ TEST(simulator, buttons_and_checked_close) {
   ASSERT(!s.sim.step(s.now++));
   ASSERT_EQ(s.tmp.get("draft.txt"), "中文");
 }
+
+TEST(simulator, dvorak_mod_physical_keys_to_vim_pinyin_and_save) {
+  Session s;
+  s.tick();
+  const auto& app = s.sim.device().app();
+  s.tap(SDL_SCANCODE_F4);
+  for (int i = 0; i < 6; ++i) s.tap(SDL_SCANCODE_F8);
+  s.tap(SDL_SCANCODE_F4);
+  s.tap(SDL_SCANCODE_F8);
+  s.tap(SDL_SCANCODE_F8);
+  s.tap(SDL_SCANCODE_F4);
+  s.tick();
+  ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
+  // Physical US keys f ; f v a s translate to i n i h a o.
+  s.type("f");
+  s.tap(SDL_SCANCODE_SEMICOLON);
+  s.type("fvas");
+  s.tick();
+  ASSERT_EQ(app.editor()->composition().raw, "nihao");
+  s.tap(SDL_SCANCODE_SPACE);
+  s.key(SDL_SCANCODE_LCTRL, true);
+  s.tap(SDL_SCANCODE_S);
+  s.key(SDL_SCANCODE_LCTRL, false);
+  s.tick();
+  ASSERT_EQ(s.tmp.get("draft.txt"), "你好");
+  s.tap(SDL_SCANCODE_F2);
+  s.type("fg");
+  s.tap(SDL_SCANCODE_ESCAPE);
+  s.tick();
+  ASSERT_EQ(app.editor()->text(), U"你好iu");
+  // Shift+Q and comma produce :w on Dvorak (Mod).
+  s.key(SDL_SCANCODE_LSHIFT, true);
+  s.tap(SDL_SCANCODE_Q);
+  s.key(SDL_SCANCODE_LSHIFT, false);
+  s.tap(SDL_SCANCODE_COMMA);
+  s.tap(SDL_SCANCODE_RETURN);
+  s.tick();
+  ASSERT_EQ(s.tmp.get("draft.txt"), "你好iu");
+  ASSERT(!app.dirty());
+}

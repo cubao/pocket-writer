@@ -153,6 +153,28 @@ TEST(workspace, input_preferences_and_actions) {
   ASSERT_EQ(s.tmp.get("draft.txt"), "你好");
 }
 
+TEST(workspace, layout_aliases_and_invalid_input) {
+  Session s;
+  auto& app = s.app;
+  app.start();
+  for (const char* name :
+       {"dvorak(mod)", "Dvorak (Mod)", "DVORAK-MOD", "dvorak4tzx", "dvorak_mod", "dvorakmod"}) {
+    s.type(":layout qwerty\n");
+    s.type(std::string(":layout ") + name + "\n");
+    ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
+    ASSERT_EQ(app.remap('f'), "i");
+    ASSERT_EQ(app.remap(','), "w");
+  }
+  s.type(":layout invalid\n");
+  ASSERT_EQ(std::string(app.layoutLabel()), "Dvorak (Mod)");
+  ASSERT_EQ(app.notice(), "未知键盘布局");
+  app.configure("full", "Colemak");
+  ASSERT_EQ(std::string(app.layout()), "colemak");
+  app.configure("full", "dvorak（mod）");
+  ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
+  ASSERT(app.remap('\0').empty() && app.remap('\x7f').empty());
+}
+
 TEST(workspace, retains_one_text_allocation_between_files) {
   Session s;
   s.tmp.put("a.txt", std::string(6144, 'x'));
