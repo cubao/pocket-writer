@@ -36,6 +36,10 @@ TEST(pinyin, wanxiang_words_and_spelling_aliases) {
   Engine engine;
   for (auto [key, word] : {std::pair{"ciku", "词库"},
                            {"ziranma", "自然码"},
+                           {"houxuanci", "候选词"},
+                           {"xieziji", "写字机"},
+                           {"lanyajianpan", "蓝牙键盘"},
+                           {"wenbenbianjiqi", "文本编辑器"},
                            {"wanxiangpinyin", "万象拼音"},
                            {"luewei", "略微"},
                            {"lvewei", "略微"},
@@ -61,6 +65,18 @@ TEST(pinyin, wanxiang_words_and_spelling_aliases) {
   ASSERT_EQ(engine.Lookup("zirjma").front().text, "自然码");
   ASSERT_EQ(engine.Lookup("wjxdpnyn").front().text, "万象拼音");
   ASSERT_EQ(engine.Lookup("uurufa").front().text, "输入法");
+  ASSERT_EQ(engine.Lookup("xxziji").front().text, "写字机");
+  ASSERT_EQ(engine.Lookup("ljyajmpj").front().text, "蓝牙键盘");
+  ASSERT_EQ(engine.Lookup("jmpjbuju").front().text, "键盘布局");
+}
+
+TEST(pinyin, ninth_bit_of_first_character_rank_is_preserved) {
+  Engine engine;
+  const auto choices = engine.Lookup("xigu");
+  // 矽 in the xi block has an ordinal above 255. Its high bit shares
+  // storage with 谷 without changing the reading of that second glyph.
+  ASSERT(std::any_of(choices.begin(), choices.end(),
+                     [](const auto& c) { return c.text == "矽谷" && c.consumed == 4; }));
 }
 
 TEST(pinyin, ambiguous_splits_respect_forced_boundaries_and_session_preferences) {

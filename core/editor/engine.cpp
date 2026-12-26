@@ -53,20 +53,27 @@ uint16_t read16(const uint8_t* data) {
 
 struct Row {
   const uint8_t* ptr;
-  size_t n;
+  uint16_t n, base;
+
+  // The first token is relative to its reading. Its ninth bit shares the
+  // high bit of token two, leaving room for the score without an extra byte.
+  uint16_t token(size_t i) const {
+    if (i) return read16(ptr + 2 * i) & 0x7fff;
+    return base + ptr[0] + ((ptr[3] & 0x80) << 1);
+  }
 
   // The first syllable is known from its index. Each token carries both
   // a glyph and a reading: all its homophones occupy a contiguous range.
   int compare(const uint16_t* ids) const {
     for (size_t i = 1; i < n; ++i) {
-      auto token = read16(ptr + 2 * i);
-      if (token < readings[ids[i]].base) return -1;
-      if (token >= readings[ids[i] + 1].base) return 1;
+      auto index = token(i);
+      if (index < readings[ids[i]].base) return -1;
+      if (index >= readings[ids[i] + 1].base) return 1;
     }
     return 0;
   }
-  int score() const { return n == 1 ? read16(ptr + 2) : 4 * ptr[2 * n]; }
-  char32_t at(size_t i) const { return read16(n == 1 ? ptr : writer_pinyin + 4 * read16(ptr + 2 * i)); }
+  int score() const { return n == 1 ? read16(ptr + 2) : 4 * ptr[1]; }
+  char32_t at(size_t i) const { return read16(n == 1 ? ptr : writer_pinyin + 4 * token(i)); }
   bool matches(std::string_view word) const {
     size_t i = 0;
     return szvim::VisitUtf8(word, [&](char32_t ch) { return i < n && at(i++) == ch; }) && i == n;
@@ -85,28 +92,29 @@ struct Matches {
   const uint8_t* end;
   const uint16_t* ids;
   explicit operator bool() const { return row.ptr != end && !row.compare(ids); }
-  void next() { row.ptr += row.n == 1 ? 4 : 2 * row.n + 1; }
+  void next() { row.ptr += row.n == 1 ? 4 : 2 * row.n; }
 };
 
 Matches find(const uint16_t* ids, size_t n) {
   if (n == 1) {
     auto r = readings[*ids];
     auto ptr = writer_pinyin + 4 * r.base;
-    return {{ptr, 1}, ptr + 4 * r.count, ids};
+    return {{ptr, 1, r.base}, ptr + 4 * r.count, ids};
   }
   const auto& table = offsets[n - 2];
   auto data = writer_pinyin + table[*ids];
   auto end = writer_pinyin + table[*ids + 1];
-  const size_t stride = 2 * n + 1;
+  const size_t stride = 2 * n;
+  const auto base = readings[*ids].base;
   size_t lo = 0, hi = (end - data) / stride;
   while (lo < hi) {
     size_t mid = lo + (hi - lo) / 2;
-    if (Row{data + mid * stride, n}.compare(ids) < 0)
+    if (Row{data + mid * stride, uint16_t(n), base}.compare(ids) < 0)
       lo = mid + 1;
     else
       hi = mid;
   }
-  return {{data + lo * stride, n}, end, ids};
+  return {{data + lo * stride, uint16_t(n), base}, end, ids};
 }
 
 struct Path {
@@ -197,7 +205,7 @@ struct Choice {
   uint32_t offset : 24;  // The entire X4 app slot is smaller than 16 MiB.
   uint32_t len : 4;
   uint32_t next : 4;
-  Row row() const { return {writer_pinyin + offset, len}; }
+  Row row(uint16_t id) const { return {writer_pinyin + offset, uint16_t(len), readings[id].base}; }
 };
 static_assert(sizeof(Choice) == 8 && maxWord < 16 && beamWidth < 16);
 struct Beam {
@@ -291,7 +299,8 @@ void sentences(const Path& path, bool direct, Add add, Prefer prefer) {
         }
         const auto& tail = best[end].steps;
         for (size_t k = 0; k < beamWidth && tail[k].len; ++k) {
-          best[i].offer(hits.row, score + tail[k].score + collocation(hits.row, tail[k].row()), k);
+          const int bonus = collocation(hits.row, tail[k].row(path.ids[end]));
+          best[i].offer(hits.row, score + tail[k].score + bonus, k);
         }
       }
     }
@@ -305,7 +314,7 @@ void sentences(const Path& path, bool direct, Add add, Prefer prefer) {
     phrase.reserve(3 * n);
     for (size_t i = 0, j = k; i < n;) {
       const auto& step = best[i].steps[j];
-      step.row().append(phrase);
+      step.row(path.ids[i]).append(phrase);
       i += step.len;
       j = step.next;
     }

@@ -10,7 +10,15 @@ from tempfile import TemporaryDirectory
 
 OUT = Path(__file__).resolve().parents[1] / "assets"
 # Wanxiang v3 uses separate frequency distributions for different lengths.
-MIN_SCORE = (0, 0, 0, 342, 360, 200, 200)
+MIN_SCORE = (0, 0, 0, 360, 340, 200, 200)
+# Keep lower-frequency phrases when the separate LTS model also contains them.
+LTS_MIN_SCORE = (0, 0, 0, 200, 250, 200, 200)
+# Preserve upstream spellings and weights for terms used on the device.
+WRITING_TERMS = frozenset("""
+写字机 候选词 候选字 键盘布局 蓝牙键盘 上传下载 手写板 文本编辑器 无线键盘 写作软件
+智能输入法 自然码 输入法 双拼 电子纸 墨水屏 电子书 读卡器 存储卡 快捷键 状态栏 文件夹
+输入框 纯文本 万象拼音
+""".split())
 HAN = (0x4E00, 0x9FFF)
 # Table order also determines the offsets in the bitmap file.
 RANGES = [(32, 126), (160, 255), (0x2000, 0x206F), (0x3000, 0x30FF), HAN,
@@ -45,7 +53,7 @@ int main() {
         return schemes
 
 
-def wanxiang(path):
+def wanxiang(path, phrases):
     """Return complete single-character readings and printable phrases."""
     verify(path, "e39fc9c2097ac34eb4b42b0fa59c8b1b5d1a9829c5064c22fcd784bd9c55189a")
     singles = {}
@@ -62,7 +70,8 @@ def wanxiang(path):
             for entry in entries.split(","):
                 word, raw = entry.rsplit(":", 1)
                 score = int(raw)
-                if score < MIN_SCORE[n] or n != len(word):
+                threshold = LTS_MIN_SCORE[n] if word in phrases else MIN_SCORE[n]
+                if n != len(word) or (score < threshold and word not in WRITING_TERMS):
                     continue
                 if any(not HAN[0] <= ord(c) <= HAN[1] for c in word):
                     continue
@@ -95,8 +104,8 @@ def pack_dictionary(singles, words):
         for ch in sorted(chars, key=chars.get, reverse=True) + sorted(extra[key]):
             slots[key, ch] = len(slots)
             tables.extend(struct.pack("<HH", ord(ch), chars.get(ch, 0)))
-    if len(slots) > 65535:
-        raise ValueError("reading slots exceed uint16")
+    if len(slots) > 32768:
+        raise ValueError("reading slots exceed 15 bits")
     readings.append((len(slots), 0))
 
     # Byte offsets delimit each length/initial-syllable slice. Keep exact
@@ -105,19 +114,25 @@ def pack_dictionary(singles, words):
     for n, rows in enumerate(words[2:], 2):
         start = [len(tables)]
         rows.sort(key=lambda r: (r[0], -r[1]))
-        record = struct.Struct(f"<{n}HB")
+        record = struct.Struct(f"<BB{n - 1}H")
         for keys, score, word in rows:
             while len(start) <= ids[keys[0]]:
                 start.append(len(tables))
-            tokens = (slots[pair] for pair in zip(keys, word))
-            tables.extend(record.pack(*tokens, (score + 2) // 4))
+            tokens = [slots[pair] for pair in zip(keys, word)]
+            # The index already provides the first reading. Its local ordinal
+            # takes nine bits, with the ninth in the spare bit of token two.
+            rank = tokens[0] - readings[ids[keys[0]]][0]
+            if not 0 <= rank < 512:
+                raise ValueError("first character rank exceeds 9 bits")
+            tokens[1] |= (rank >> 8) << 15
+            tables.extend(record.pack(rank & 255, (score + 2) // 4, *tokens[1:]))
         start.extend([len(tables)] * (len(readings) - len(start)))
         offsets.append(start)
     return ids, tables, readings, offsets
 
 
-def pack_trigrams(path, tables):
-    """Keep the strong three-character collocations from shouzibilu's WXGRAM1."""
+def collocations(path):
+    """Read the two useful lengths of shouzibilu's WXGRAM1 on the build host."""
     verify(path, "278d98e78725b2e30cc837fcd18de863a6877619ac6c4130c6d0e0a48689d249")
     data = path.read_bytes()
     if data[:8] != b"WXGRAM1\0":
@@ -126,16 +141,26 @@ def pack_trigrams(path, tables):
     # suffix characters followed by a one-byte score in eighths of a log unit.
     counts = struct.Struct("<24576I")
     pos = 8 + counts.size + 3 * sum(counts.unpack_from(data, 8))  # skip pairs
-    heads = counts.unpack_from(data, pos)
-    pos += counts.size
+    phrases = set()
     triples = []
-    for first, count in enumerate(heads, 0x4000):
-        for _ in range(count):
-            second, third, score = struct.unpack_from(">HHB", data, pos)
-            pos += 5
-            if score >= 60 and min(first, second, third) >= HAN[0] and max(first, second, third) <= HAN[1]:
-                triples.append((first, second, third))
+    for n in (3, 4):
+        heads = counts.unpack_from(data, pos)
+        pos += counts.size
+        record = struct.Struct(f">{n - 1}HB")
+        for first, count in enumerate(heads, 0x4000):
+            for _ in range(count):
+                row = record.unpack_from(data, pos)
+                pos += record.size
+                glyphs = (first, *row[:-1])
+                if min(glyphs) < HAN[0] or max(glyphs) > HAN[1]:
+                    continue
+                phrases.add("".join(map(chr, glyphs)))
+                if n == 3 and row[-1] >= 60:
+                    triples.append(glyphs)
+    return phrases, triples
 
+
+def pack_trigrams(triples, tables):
     # Renumber the participating glyphs in Unicode order. A pair of 12-bit
     # codes fits in three bytes and remains sorted within its first glyph.
     chars = sorted({ch for triple in triples for ch in triple})
@@ -173,9 +198,11 @@ def dictionary(root):
         ("naive_pinyin/src/syllable.h", "37ebfe7bf2deb630c14ee49e6aa8301747b7dfed172cf9fd0d7b3cd557283665"),
     ):
         verify(root / name, digest)
-    singles, words = wanxiang(root / "data/naive_pinyin.dict.txt")
+    phrases, triples = collocations(root / "data/wanxiang.gram.bin")
+    singles, words = wanxiang(root / "data/naive_pinyin.dict.txt", phrases)
+    del phrases
     ids, tables, readings, offsets = pack_dictionary(singles, words)
-    codes, index = pack_trigrams(root / "data/wanxiang.gram.bin", tables)
+    codes, index = pack_trigrams(triples, tables)
     schemes = double_pinyin(root)
     with (OUT / "pinyin.inc").open("w", encoding="utf-8") as header:
         header.write("// Generated by scripts/build_assets.py. Wanxiang Lite and LTS (CC BY 4.0), see NOTICE.md.\n")
