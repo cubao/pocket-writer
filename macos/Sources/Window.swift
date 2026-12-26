@@ -26,7 +26,22 @@ final class ActionButton: NSButton {
         let fill = primary ? Palette.button : Palette.surface
         pill(bounds, radius: 9, color: isHighlighted ? fill.withAlphaComponent(0.7) : fill)
         drawLabel(title, in: bounds, font: .systemFont(ofSize: 14, weight: .semibold),
-                  color: primary ? .white : Palette.ink)
+                  color: isEnabled ? (primary ? .white : Palette.ink) : Palette.secondary)
+    }
+
+    func showInputAction(_ session: Peripheral.Session, testing: Bool) {
+        switch session.phase {
+        case .idle, .failed, .denied:
+            title = testing ? "结束试按" : "本机试按"
+            isEnabled = true
+        case .forwarding:
+            title = "暂停输入"
+            isEnabled = true
+        default:
+            title = session.hasForwarded || session.phase == .paused ? "继续输入" : "开始输入"
+            isEnabled = session.canArm
+        }
+        primary = session.canArm
     }
 }
 
@@ -173,7 +188,11 @@ final class Indicator: NSView {
             state = phase == .denied ? "需要权限" : "启动失败"
             title = "暂时无法使用蓝牙键盘"
         }
-        if !radio.note.isEmpty { detail = radio.note }
+        if radio.session.waitingForReconnect {
+            state = "等待重连"
+            title = "蓝牙连接已断开"
+            detail = "请唤醒 X4。若未自动连接，在 X4 正文按右键重扫，选择 Pocket Keys。连接后可继续输入。"
+        } else if !radio.note.isEmpty { detail = radio.note }
         if testing {
             state = "本机试按"
             title = "检查键位"
@@ -188,10 +207,7 @@ final class Indicator: NSView {
         broadcast.title = radio.running ? "关闭广播" : (phase == .idle ? "开始广播" : "重新尝试")
         if radio.hasRecipient { broadcast.title = "断开连接" }
         broadcast.primary = !radio.running
-        action.isHidden = radio.running && !radio.canArm && phase != .forwarding
-        action.primary = radio.canArm
-        action.title = testing ? "结束试按" : (radio.running ? (phase == .forwarding ? "暂停输入" :
-            (phase == .paused ? "继续输入" : "开始输入")) : "本机试按")
+        action.showInputAction(radio.session, testing: testing)
         layouts.selectedSegment = radio.keyboard.dvorak ? 1 : 0
         pad.enabled = active
         pad.keyboard = testing ? local : radio.keyboard
@@ -261,6 +277,7 @@ final class Indicator: NSView {
     }
 
     @objc private func willSleep(_ note: Notification) { pause() }
+    func windowDidBecomeKey(_ notification: Notification) { refresh() }
     func windowDidResignKey(_ notification: Notification) { pause() }
     func windowWillClose(_ notification: Notification) { pause(); radio.stop() }
 }

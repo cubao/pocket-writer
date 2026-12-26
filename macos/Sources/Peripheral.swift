@@ -8,8 +8,25 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
         case idle, starting, advertising, ready, forwarding, paused, suspended, failed, denied
     }
 
+    // A loss of subscription ends the connection, not the user's writing
+    // session. A fresh subscription must still be explicitly armed.
+    struct Session {
+        private(set) var phase: Phase = .idle
+        private(set) var hasForwarded = false
+        var canArm: Bool { phase == .ready || phase == .paused }
+        var waitingForReconnect: Bool { hasForwarded && (phase == .starting || phase == .advertising) }
+        var onSubscribe: Phase { hasForwarded ? .paused : .ready }
+
+        mutating func transition(to next: Phase) {
+            if next == .forwarding { hasForwarded = true }
+            if next == .idle || next == .failed || next == .denied { hasForwarded = false }
+            phase = next
+        }
+    }
+
     static let localName = "Pocket Keys"
-    private(set) var phase: Phase = .idle
+    private(set) var session = Session()
+    var phase: Phase { session.phase }
     private(set) var note = ""
     private(set) var keyboard = Keyboard()
     var changed: () -> Void = {}
@@ -26,10 +43,10 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
 
     var running: Bool { manager != nil }
     var hasRecipient: Bool { central != nil }
-    var canArm: Bool { phase == .ready || phase == .paused }
+    var canArm: Bool { session.canArm }
 
     private func set(_ value: Phase, _ message: String = "") {
-        phase = value
+        session.transition(to: value)
         note = message
         milestone(value.rawValue)
         changed()
@@ -196,7 +213,11 @@ final class Peripheral: NSObject, CBPeripheralManagerDelegate {
         announcing = false
         let state = preferences[peer.identifier] ?? .init()
         preferences = [peer.identifier: state]
-        set(state.suspended ? .suspended : .ready)
+        if state.suspended { set(.suspended) }
+        else {
+            set(session.onSubscribe, session.hasForwarded
+                ? "接收端已重新订阅。请确认 X4 显示已连接，再点「继续输入」。" : "")
+        }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central peer: CBCentral,

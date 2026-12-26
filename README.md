@@ -2,7 +2,7 @@
 
 把**阅星曈 X4 原版**做成一台离线写字机。用 BLE 键盘在 szvim 里写中文和英文，墨水屏显示纯文本，文稿直接保存在 microSD 卡。需要交换文件时，开一个临时 Wi-Fi 热点，在浏览器里收发文稿，或用电脑端脚本存进独立的本地 Git 仓库。
 
-**进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过。原版 X4 已通过 CrossPoint 2.1.0 装入 Pocket Writer，实机能启动、操作菜单和扫描 BLE 设备。键盘配对和连续打字仍待用兼容键盘验证。见[上机记录](docs/bringup.md)。
+**进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过。原版 X4 已通过 CrossPoint 2.1.0 装入 Pocket Writer，实机能启动、操作菜单，并能通过 [Pocket Keys](macos/README.md) 配对 Mac 和打字。持续快打和重启后文稿核对仍待验证。见[上机记录](docs/bringup.md)。
 
 ![主机用固件同一份 800×480 单色帧缓冲渲染的中文拼音候选界面](docs/images/editor.png)
 
