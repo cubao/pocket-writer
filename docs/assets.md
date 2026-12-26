@@ -31,3 +31,30 @@ X4 的单个应用分区只有 6.25 MiB。桌面词典 v3 约 47 MiB，固件直
 ## 点阵字体
 
 字体每行从最高位开始，1 为墨点。窄字符 12×24，宽字符 24×24，行末按字节补齐。`font.inc` 记录每段 Unicode 范围、起始字节和行跨度。点阵库包含基本汉字区 U+4E00–U+9FFF、ASCII 及常用标点等。缺字时编辑器仍保留原文。
+
+## 主机候选评测
+
+`ime_eval` 按需构建，直接链接固件使用的查词代码和二进制资源。测试表取自[手自笔录采用的公开样例](https://github.com/metasequoiaime/msime/tree/48939e0bf2341ceb47064ec1306c98088ca91ad8/resources/eval)，无需放入项目。下面的 `EVAL` 指向本机已有的样例目录。
+
+```sh
+cmake -S . -B build/host
+cmake --build build/host --target ime_eval
+EVAL=~/git/shouzibilu/build/wanxiang/eval
+for scheme in full ziranma; do
+  build/host/ime_eval "$scheme" "$EVAL/quanpin-words-v2.tsv" \
+    "$EVAL/sentences-neutral-v1.tsv" "$EVAL/sentences-particles-v1.tsv"
+done
+```
+
+输入表须有 `input` 和 `gold` 列。全拼直接使用 `input`。双拼另需 `syllables` 列，按给定音节数，只有全拼能唯一切成可编码音节时才转成双拼。不能唯一转换的条目计入 `skipped`，不进入分母。超过 48 键的条目计入 `too-long` 和未命中。每条只查一次，无选词学习。候选必须用完输入且和目标文字完全相同，程序只输出汇总。
+
+下表对比旧设备版源码 `3e587fb` 与本次词表 `113df3d`。旧版用相同键序回放，双拼取两版本都支持的编码。全拼难句含 30 条超长样例。不同方案的分母有差异，适合在同一行内比较。命中率反映这些样例上的查词结果，不含键盘、刷新和人手输入的时间。
+
+| 方案 | 测试集 | 计入条数 | 旧版首选 | 新版首选 | 旧版前五 | 新版前五 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 全拼 | quanpin-words-v2 | 23,295 | 66.16% | 70.16% | 80.98% | 93.87% |
+| 全拼 | sentences-neutral-v1 | 1,105 | 27.15% | 49.41% | 27.15% | 78.73% |
+| 全拼 | sentences-particles-v1 | 103 | 72.82% | 88.35% | 72.82% | 92.23% |
+| 自然码 | quanpin-words-v2 | 23,055 | 66.71% | 70.20% | 81.67% | 93.98% |
+| 自然码 | sentences-neutral-v1 | 1,065 | 28.73% | 50.80% | 28.73% | 81.60% |
+| 自然码 | sentences-particles-v1 | 94 | 80.85% | 96.81% | 80.85% | 100.00% |

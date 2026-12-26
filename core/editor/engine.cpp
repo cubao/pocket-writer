@@ -7,21 +7,14 @@
 #include <cstring>
 #include <iterator>
 
+#include "pinyin_index.h"
 #include "utf8.h"
 
 extern "C" const uint8_t writer_pinyin[];
 
 namespace naive_pinyin {
+using namespace flash;
 namespace {
-struct Reading {
-  uint16_t base, count;
-};
-struct Scheme {
-  const char* name;
-  uint16_t ids[26 * 27];
-};
-#include "../../assets/pinyin.inc"
-
 constexpr auto limit = EngineImpl::kMaxInput;
 constexpr auto maxWord = std::size(offsets) + 1;
 static_assert(std::size(readings) == std::size(syllables) + 1);
