@@ -56,7 +56,7 @@ app: $(OUT)/PocketKeys $(OUT)/PocketKeys.icns Info.plist
 preview: $(OUT)/PocketKeys
 	$(OUT)/PocketKeys --snapshot $(OUT)
 
-$(OUT)/input_tests: $(filter-out Sources/Main.swift Sources/Window.swift,$(SOURCES)) Tests/InputTests.swift
+$(OUT)/input_tests: $(filter-out Sources/Main.swift,$(SOURCES)) Tests/InputTests.swift
 	$(SWIFTC) $(FLAGS) -parse-as-library $^ -o $@
 
 .PHONY: input-test

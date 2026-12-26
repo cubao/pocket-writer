@@ -15,7 +15,7 @@ import Foundation
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let root = WindowController()
+        let root = WindowController(preferences: args.first == "--snapshot" ? nil : .standard)
         controller = root
         if args.first == "--snapshot" {
             guard args.count == 2 else { exit(2) }

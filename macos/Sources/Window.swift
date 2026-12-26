@@ -55,11 +55,14 @@ final class Indicator: NSView {
     private var broadcast: ActionButton!
     private var action: ActionButton!
     private var layouts: NSSegmentedControl!
+    private static let layoutKey = "useDvorakMod"
+    private let preferences: UserDefaults?
     private var testing = false
     private var local = Keyboard()
     private var active: Bool { testing || radio.phase == .forwarding }
 
-    override init() {
+    init(preferences: UserDefaults?) {
+        self.preferences = preferences
         window = InputWindow(contentRect: surface.bounds, styleMask: [.titled, .closable, .miniaturizable,
                              .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
@@ -71,6 +74,7 @@ final class Indicator: NSView {
         window.isReleasedWhenClosed = false
         window.center()
         window.pad = pad
+        radio.setDvorak(preferences?.bool(forKey: Self.layoutKey) ?? false)
         window.armed = { [weak self] in self?.active ?? false }
         window.receive = { [weak self] in self?.receive($0) }
         window.releaseKeys = { [weak self] in self?.releaseKeys() }
@@ -205,17 +209,23 @@ final class Indicator: NSView {
         if active { pause(); return }
         guard window.isKeyWindow, NSApp.isActive else { return }
         if radio.canArm { radio.arm() }
-        else if !radio.running {
-            testing = true
-            local.reset(dvorak: radio.keyboard.dvorak)
-            refresh()
-        }
+        else { beginLocalTest() }
         if active && !window.makeFirstResponder(pad) { pause() }
     }
 
+    func beginLocalTest() {
+        guard !radio.running else { return }
+        testing = true
+        local.reset(dvorak: radio.keyboard.dvorak)
+        refresh()
+    }
+
     @objc func changeLayout() {
+        // pause() refreshes all controls, including the previous selection.
+        let selected = layouts.selectedSegment == 1
         pause()
-        radio.setDvorak(layouts.selectedSegment == 1)
+        radio.setDvorak(selected)
+        preferences?.set(selected, forKey: Self.layoutKey)
     }
 
     func pause() {
