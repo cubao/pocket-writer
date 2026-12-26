@@ -293,6 +293,29 @@ TEST(editor, session_selection_applies_inside_longer_double_pinyin_phrases) {
   ASSERT_EQ(f.e.text(), U"写字我喜欢写字鞋子我喜欢鞋子");
 }
 
+TEST(editor, typing_and_editing_reuse_one_candidate_buffer) {
+  Fixture f;
+  ASSERT(f.engine.setScheme("ziranma"));
+  f.Type(U"ini");
+  const auto& c = f.e.composition();
+  ASSERT(!c.candidates.empty());
+  const auto* buffer = c.candidates.data();
+  for (auto key : {"h", "k", "ArrowLeft", "End", "Backspace", "k"}) {
+    f.Key(key);
+    ASSERT(!c.candidates.empty());
+    ASSERT_EQ(c.candidates.data(), buffer);
+  }
+  ASSERT_EQ(c.candidates.front().text, "你好");
+  f.Key("Home");
+  ASSERT(c.candidates.empty());
+  f.Key("End");
+  ASSERT_EQ(c.candidates.data(), buffer);
+  ASSERT_EQ(c.candidates.front().text, "你好");
+  f.Key("Escape");
+  ASSERT(c.candidates.empty());
+  ASSERT_EQ(c.candidates.capacity(), 0u);
+}
+
 TEST(editor, double_pinyin_literals_survive_edits_and_language_toggle) {
   Fixture f;
   ASSERT(f.engine.setScheme("ziranma"));

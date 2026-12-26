@@ -361,11 +361,17 @@ void EngineImpl::LearnWord(std::string_view input, std::string_view word) {
 }
 
 std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input, Preedit* split) const {
+  std::vector<MatchCandidate> out;
+  LookupInto(input, out, split);
+  return out;
+}
+
+void EngineImpl::LookupInto(std::string_view input, std::vector<MatchCandidate>& out, Preedit* split) const {
+  out.clear();
   auto path = segment(input, scheme_);
   if (split) path.describe(*split, input.size());
   const auto n = path.count;
-  if (!n) return {};
-  std::vector<MatchCandidate> out;
+  if (!n) return;
   out.reserve(kCandidates);
   auto add = [&](std::string text, size_t consumed) {
     if (out.size() >= kCandidates || text.empty()) return;
@@ -403,9 +409,8 @@ std::vector<MatchCandidate> EngineImpl::Lookup(std::string_view input, Preedit* 
     }
   };
   if (n <= maxWord) choices(n);
-  if (n == 1) return out;
+  if (n == 1 || out.size() == kCandidates) return;
   sentences(path, !out.empty(), add, preferred);
-  for (size_t len = std::min(maxWord, n - 1); len > 0; --len) choices(len);
-  return out;
+  for (size_t len = std::min(maxWord, n - 1); len && out.size() < kCandidates; --len) choices(len);
 }
 }  // namespace naive_pinyin

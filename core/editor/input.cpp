@@ -25,13 +25,13 @@ void Editor::Recompose(Engine& engine) {
 void Editor::Refresh(Engine& engine) {
   auto& c = ime_;
   c.page = 0;
-  c.candidates.clear();
   c.mapping_keys.clear();
   if (c.raw.empty()) {
     CancelComposition();
     return;
   }
   if (c.dynamic()) {
+    c.candidates.clear();
     c.split = {};
     auto it = options_.mappings.lower_bound(c.raw);
     while (it != options_.mappings.end() && it->first.compare(0, c.raw.size(), c.raw) == 0 &&
@@ -43,14 +43,15 @@ void Editor::Refresh(Engine& engine) {
     return;
   }
   if (c.literal()) {
+    c.candidates.clear();
     c.split = {};
     return;
   }
   if (c.caret == c.raw.size()) {
-    c.candidates = engine.Lookup(c.raw, &c.split);
+    engine.LookupInto(c.raw, c.candidates, &c.split);
   } else {
     c.split = engine.Split(c.raw);
-    if (c.caret) c.candidates = engine.Lookup(std::string_view(c.raw).substr(0, c.caret));
+    engine.LookupInto(std::string_view(c.raw).substr(0, c.caret), c.candidates);
   }
 }
 

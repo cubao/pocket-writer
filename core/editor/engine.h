@@ -24,6 +24,8 @@ class EngineImpl {
   const char* scheme() const;
   bool CanTypeSemicolon(const std::string& raw, size_t caret) const;
   Preedit Split(std::string_view input) const;
+  // Reuse the active preedit's candidate storage on every keystroke.
+  void LookupInto(std::string_view input, std::vector<MatchCandidate>& out, Preedit* split = nullptr) const;
   std::vector<MatchCandidate> Lookup(std::string_view input, Preedit* split = nullptr) const;
   void LearnWord(std::string_view input, std::string_view word);
   size_t learned() const { return learned_; }
