@@ -166,7 +166,7 @@ void Screen::candidate(int x, int y, std::string_view word, int full, int room, 
 
 void Screen::compose(const szvim::Composition& c, const Workspace& app, int caretX, int caretY) {
   const auto& scheme = app.pinyin();
-  std::string badge = c.dynamic() ? "短语" : scheme.label;
+  std::string badge = c.dynamic() ? "短语" : c.literal() ? "原文" : scheme.label;
   if (c.pages() > 1) badge += "  " + count(c.page + 1, c.pages());
 
   constexpr size_t maxColumns = 5;
@@ -257,7 +257,7 @@ void Screen::compositionHint(const szvim::Composition& c, const Workspace& app, 
   std::string_view notice = app.notice();
   if (notice.empty() && app.saveFailed()) notice = "保存失败，修改仍在内存中。请重试或用 :w 新文件名";
   if (notice.empty() && c.raw.size() == szvim::Engine::kMaxInput)
-    notice = "拼音已达上限，请先选词或按 Enter 保留字母";
+    notice = c.literal() ? "输入已达上限，请按 Enter 保留原文" : "拼音已达上限，请先选词或按 Enter 保留字母";
   if (!notice.empty()) {
     rect(left, 436, right - left, 30);
     return print(left + cell, 439, notice, right - cell, true);
@@ -270,6 +270,7 @@ void Screen::compositionHint(const szvim::Composition& c, const Workspace& app, 
   }
   if (c.candidates.empty()) {
     if (c.dynamic()) return print(left, 439, "没有匹配项    Esc 取消");
+    if (c.literal()) return print(left, 439, "空格 / Enter 保留原文    左右 移动    Esc 取消");
     if (!c.caret) return print(left, 439, "光标前没有拼音    End 移到末尾    Esc 取消");
     const auto& scheme = app.pinyin();
     std::string hint = std::string_view(scheme.id) == "full" ? "全拼" : "双拼每字两键";

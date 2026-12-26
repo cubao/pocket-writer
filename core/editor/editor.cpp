@@ -282,7 +282,7 @@ void Editor::Dispatch(const std::string& key, Engine& engine) {
   // Visual (including pending r/f/text objects) can enter composition.
   if (key == "Control" || key == "Shift" || key == "F2") {
     if (mode_ == Mode::Search || mode_ == Mode::Insert) {
-      if (mode_ == Mode::Search && !ime_.raw.empty()) Raw();
+      if ((mode_ == Mode::Search && !ime_.raw.empty()) || ime_.literal()) Raw();
       CancelComposition();
       english_ = !english_;
     }

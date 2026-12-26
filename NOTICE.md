@@ -29,7 +29,7 @@ SD 应用包按 [CrossPoint 2.1.0](https://github.com/crosspoint-reader/crosspoi
 
 ## 编辑器
 
-`core/editor/`（除设备版 `engine.*` 外）改编自手自笔录 `editor/`。保留 GPL-3.0。移除 WASM 入口，使用无异常 UTF-8 校验和确定的列宽。预编辑保留原来的分流和选词动作，词表查找采用设备版定长表、固定上限的拼句路径和会话内选词记录。词典分数、词长和句尾语气词的加减分参考手自笔录 `7fbc6c3` 的 `naive_pinyin/src/lattice.cc` 和 `lattice_options.h`，设备版使用整数运算、最多五条路径，音节切分歧义优先比较相邻词频。主机回归测试中的 `editor_test.cpp`、`test_framework.h`、`test_main.cpp` 改编自其 `tests/`，跳过浏览器桥接，候选断言使用实际词表。
+`core/editor/`（除设备版 `engine.*` 外）改编自手自笔录 `editor/`。保留 GPL-3.0。移除 WASM 入口，使用无异常 UTF-8 校验和确定的列宽。预编辑保留原来的分流和选词动作，词表查找采用设备版定长表、固定上限的拼句路径和会话内选词记录。词典分数、词长和句尾语气词的加减分参考手自笔录 `7fbc6c3` 的 `naive_pinyin/src/lattice.cc` 和 `lattice_options.h`，设备版使用整数运算、最多五条路径，音节切分歧义优先比较相邻词频。连字符英文词处理和相应用例移植自 `7fbc6c3` 的 `editor/input_keys.h`、`editor/input.cc` 和 `tests/editor_test.cc`，设备版保留原来的翻页键与 48 键上限，切换中英文时确认连字符词。主机回归测试中的 `editor_test.cpp`、`test_framework.h`、`test_main.cpp` 改编自其 `tests/`，跳过浏览器桥接，候选断言使用实际词表。
 
 ## 构建依赖
 

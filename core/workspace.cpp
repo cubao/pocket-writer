@@ -162,7 +162,8 @@ bool Workspace::save(const std::string& target) {
 bool Workspace::leaveEditor() {
   if (!editor_) return true;
   if (!editor_->composition().raw.empty()) {
-    notice_ = "请先选词或按 Esc 取消拼音";
+    notice_ =
+        editor_->composition().literal() ? "请按 Enter 保留原文或按 Esc 取消" : "请先选词或按 Esc 取消拼音";
     return false;
   }
   if (!save()) return false;
@@ -461,7 +462,7 @@ void Workspace::key(const std::string& key, uint32_t now) {
   }
   if (page_ == Page::Files) return filesKey(key);
   if (key == "Ctrl+S") {
-    if (save()) notice_ = editor_->composition().raw.empty() ? "已保存" : "已保存正文，拼音尚未上屏";
+    if (save()) notice_ = editor_->composition().raw.empty() ? "已保存" : "已保存正文，仍有输入尚未上屏";
     return;
   }
   if (key == "Ctrl+O") return browse();

@@ -252,6 +252,60 @@ TEST(editor, both_paging_pairs_clamp_at_ends) {
   ASSERT_EQ(f.e.composition().page, 0u);
 }
 
+TEST(editor, hyphenated_words_are_one_editable_literal_preedit) {
+  Fixture f;
+  f.Type(U"itime-to-go");
+  ASSERT_EQ(f.e.composition().raw, "time-to-go");
+  ASSERT(f.e.composition().candidates.empty());
+  ASSERT(f.e.text().empty());
+  f.Key("Enter");
+  f.Type(U"ni-hao ");
+  ASSERT_EQ(f.e.text(), U"time-to-goni-hao");
+  ASSERT_EQ(f.e.commits(), 0u);
+  f.Type(U"ni-");
+  f.Key("ArrowLeft");
+  ASSERT_EQ(f.e.composition().caret, 2u);
+  ASSERT(f.e.composition().candidates.empty());
+  f.Key("Delete");
+  ASSERT(!f.e.composition().candidates.empty());
+  ASSERT_EQ(f.e.composition().candidates.front().text, "你");
+  f.Type(U"-X8.");
+  ASSERT_EQ(f.e.text(), U"time-to-goni-haoni-X8。");
+  ASSERT_EQ(f.e.commits(), 0u);
+  f.Type(U"\033u");
+  ASSERT(f.e.text().empty());
+  f.Type(U"/ni-hao\n");
+  ASSERT_EQ(f.e.search(), U"ni-hao");
+  f.Type(U"\n");
+  ASSERT_EQ(f.e.Highlight(), U"ni-hao");
+}
+
+TEST(editor, double_pinyin_literals_survive_edits_and_language_toggle) {
+  Fixture f;
+  ASSERT(f.engine.setScheme("ziranma"));
+  f.Type(U"iutf-8");
+  f.Key("ArrowLeft");
+  f.Key("Backspace");
+  ASSERT_EQ(f.e.composition().raw, "utf8");
+  ASSERT(f.e.composition().literal());
+  f.Type(U"-");
+  f.Key("End");
+  f.Key("Enter");
+  f.Type(U"x-API");
+  f.Key("F2");
+  ASSERT_EQ(f.e.text(), U"utf-8x-API");
+  ASSERT(f.e.english());
+  ASSERT_EQ(f.engine.learned(), 0u);
+  f.Key("F2");
+  f.Type(U"ni-");
+  for (size_t i = 0; i < Engine::kMaxInput; ++i) f.Type(U"2");
+  ASSERT_EQ(f.e.composition().raw.size(), Engine::kMaxInput);
+  f.Key("Escape");
+  ASSERT_EQ(f.e.text(), U"utf-8x-API");
+  f.Type(U"nihk ");
+  ASSERT_EQ(f.e.text(), U"utf-8x-API你好");
+}
+
 TEST(editor, paging_and_raw) {
   Fixture f;
   f.Type(U"ini. ");

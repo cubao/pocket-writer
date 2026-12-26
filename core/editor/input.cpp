@@ -42,6 +42,10 @@ void Editor::Refresh(Engine& engine) {
     }
     return;
   }
+  if (c.literal()) {
+    c.split = {};
+    return;
+  }
   if (c.caret == c.raw.size()) {
     c.candidates = engine.Lookup(c.raw, &c.split);
   } else {
@@ -134,14 +138,18 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
     if (!c.dynamic()) {
       const auto& b = c.split.boundaries;
       if (key == "ArrowLeft" || key == "ArrowRight" || key == "Home" || key == "End") {
-        if (key == "ArrowLeft") {
+        if (key == "Home" || key == "End") {
+          c.caret = key == "Home" ? 0 : c.raw.size();
+        } else if (c.literal()) {
+          if (key == "ArrowLeft" && c.caret) --c.caret;
+          if (key == "ArrowRight" && c.caret < c.raw.size()) ++c.caret;
+        } else if (key == "ArrowLeft") {
           auto it = std::lower_bound(b.begin(), b.end(), static_cast<int>(c.caret));
           if (it != b.begin()) c.caret = *--it;
-        } else if (key == "ArrowRight") {
+        } else {
           auto it = std::upper_bound(b.begin(), b.end(), static_cast<int>(c.caret));
           if (it != b.end()) c.caret = *it;
-        } else
-          c.caret = key == "Home" ? 0 : c.raw.size();
+        }
         Refresh(engine);
         return;
       }
@@ -152,15 +160,16 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
                   (paging.size() == 2 && ch == char32_t(paging[0]));
       bool next = key == "PageDown" || (standard && (ch == '.' || ch == ']')) ||
                   (paging.size() == 2 && ch == char32_t(paging[1]));
-      if (prev || next) {
+      if ((prev || next) && !c.candidates.empty()) {
         if (prev && c.page) --c.page;
         if (next && c.page + 1 < c.pages()) ++c.page;
         return;
       }
     }
     if (!ch) return;
-    if (lower || (!c.dynamic() &&
-                  (ch == '\'' || (ch == ';' && engine.CanTypeSemicolon(c.raw, c.caret))))) {
+    const bool literal = c.literal();
+    if (lower || (!c.dynamic() && (ch == '\'' || ExtendsLiteralWord(ch, literal) ||
+                                   (ch == ';' && !literal && engine.CanTypeSemicolon(c.raw, c.caret))))) {
       if (c.raw.size() < Engine::kMaxInput) {
         c.raw.insert(c.caret++, 1, static_cast<char>(ch));
         Refresh(engine);
