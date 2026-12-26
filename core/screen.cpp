@@ -132,8 +132,23 @@ int Screen::field(szvim::View text, size_t cursor, int y) {
   return caret;
 }
 
-void Screen::candidate(int x, int y, std::string_view word, int full, int room, bool inverse) {
+void Screen::candidate(int x, int y, std::string_view word, int full, int room, bool inverse,
+                       std::string_view reference) {
   if (full <= room) return print(x, y, word, x + room, inverse);
+  if (!reference.empty() && room >= 6 * cell && word.size() * 2 * cell == size_t(full) * 3) {
+    // Equal-length sentence alternatives can share both ends. Center a short
+    // excerpt around the first difference. Only flash Han words use this path.
+    auto diff = std::mismatch(word.begin(), word.end(), reference.begin(), reference.end());
+    const size_t first = (diff.first - word.begin()) / 3;
+    const size_t n = word.size() / 3;
+    const size_t take = (room / cell - 2) / 2;
+    const size_t from = std::min(n - take, first - std::min(first, take / 2));
+    if (from) glyph(x, y, U'…');
+    const int start = x + (from ? cell : 0);
+    print(start, y, word.substr(3 * from, 3 * take), x + room);
+    if (from + take < n) glyph(start + int(take) * 2 * cell, y, U'…');
+    return;
+  }
   // Similar sentences often differ only at the end. Leave up to four Han
   // characters there without slicing UTF-8 or copying the whole candidate.
   const int tail = std::min(4, (room - cell) / (6 * cell)) * 2 * cell;
@@ -154,26 +169,33 @@ void Screen::compose(const szvim::Composition& c, const Workspace& app, int care
   std::string badge = c.dynamic() ? "短语" : scheme.label;
   if (c.pages() > 1) badge += "  " + count(c.page + 1, c.pages());
 
-  constexpr size_t columns = 5;
+  constexpr size_t maxColumns = 5;
   constexpr size_t pageSize = szvim::Composition::page_size;
+  static_assert(pageSize <= 2 * maxColumns);
   const size_t first = c.page * pageSize;
   const size_t total = std::min(c.candidates.size() - first, pageSize);
-  int widths[pageSize]{};
-  int inner = std::max(32 * cell, int(c.raw.size() + 2) * cell + pixels(badge));
-  // Grow in four-cell increments so short keystrokes don't move the box.
-  for (size_t i = 0; i < total;) {
-    int rowWidth = -cell;
-    const size_t end = std::min(total, i + columns);
-    for (; i < end; ++i) {
-      widths[i] = pixels(c.candidates[first + i].text);
-      rowWidth += widths[i] + 3 * cell;
-    }
-    inner = std::max(inner, rowWidth);
+  int widths[pageSize]{}, sum[pageSize + 1]{};
+  for (size_t i = 0; i < total; ++i) {
+    widths[i] = pixels(c.candidates[first + i].text);
+    sum[i + 1] = sum[i] + widths[i] + 3 * cell;
   }
+  // Favor five choices on the first row. Move one or more to the second
+  // when long sentence candidates would hide more of the document.
+  const int minimum = std::max(32 * cell, int(c.raw.size() + 2) * cell + pixels(badge));
+  size_t split = std::min(total, maxColumns);
+  int inner = std::max(minimum, std::max(sum[split], sum[total] - sum[split]) - cell);
+  for (size_t k = split; k > 1 && total - k < maxColumns && inner > minimum; --k) {
+    const int span = std::max(sum[k - 1], sum[total] - sum[k - 1]) - cell;
+    if (span < inner) {
+      split = k - 1;
+      inner = std::max(minimum, span);
+    }
+  }
+  // Grow in four-cell increments so short keystrokes don't move the box.
   constexpr int quantum = 4 * cell;
   inner = std::min(right - left - 2 * cell, (inner + quantum - 1) / quantum * quantum);
   const int w = inner + 2 * cell;
-  const int h = (1 + (total + columns - 1) / columns) * step;
+  const int h = (total == 0 ? 1 : split == total ? 2 : 3) * step;
   const int x = std::clamp(caretX - cell, left, right - w);
   // Reserve room for a full page before choosing the side. Partial spelling
   // and the last page then stay on the same side of the line being edited.
@@ -205,9 +227,9 @@ void Screen::compose(const szvim::Composition& c, const Workspace& app, int care
   // before ellipsizing a long phrase. Selection always uses its full text.
   bool preview = false;
   for (size_t i = 0; i < total;) {
-    const int yy = y + 2 + (i < columns ? step : step * 2);
+    const int yy = y + 2 + (i < split ? step : step * 2);
     int xx = start;
-    const size_t end = std::min(total, i + columns);
+    const size_t end = i < split ? split : total;
     for (; i < end; ++i) {
       const auto& word = c.candidates[first + i].text;
       int room = stop - xx - 2 * cell;
@@ -221,7 +243,9 @@ void Screen::compose(const szvim::Composition& c, const Workspace& app, int care
         rect(xx, yy + 1, 17, 22);
       }
       glyph(xx + 2, yy, U'1' + i, true);
-      candidate(wordX, yy, word, widths[i], room, i == 0);
+      const bool alternative = i && !c.dynamic() && widths[i] == widths[0];
+      candidate(wordX, yy, word, widths[i], room, i == 0,
+                alternative ? std::string_view(c.candidates[first].text) : std::string_view{});
       xx = wordX + std::min(room, widths[i]) + cell;
     }
   }

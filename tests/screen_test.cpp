@@ -245,6 +245,43 @@ TEST(screen, double_pinyin_previews_the_prefix_that_space_will_commit) {
   ASSERT_EQ(editor.text(), U"你好");
 }
 
+TEST(screen, balancing_and_clipping_preserve_number_keys_and_full_choices) {
+  test::Fixture f;
+  Workspace app(f.docs);
+  app.start();
+  Frame frame;
+  Screen screen(frame.data());
+  for (char key : std::string_view("inihaoshijie")) app.key(std::string(1, key), 0);
+  screen.draw(app, true);
+  // Four full phrases fit the first row. The fifth choice starts row two.
+  ASSERT(ink(frame, 64, 72) && !ink(frame, 620, 72));
+  const auto& c = app.editor()->composition();
+  ASSERT(c.candidates.size() >= 9);
+  const auto fifth = c.candidates[4];
+  const auto suffix = c.raw.substr(fifth.consumed);
+  app.key("5", 1);
+  ASSERT_EQ(app.editor()->text(), szvim::Decode(fifth.text));
+  ASSERT_EQ(c.raw, suffix);
+
+  test::Fixture other;
+  Workspace phrases(other.docs);
+  phrases.start();
+  for (char key : std::string_view("iwomenjintiankaishiyongpinyinshurufaxiezuo"))
+    phrases.key(std::string(1, key), 2);
+  screen.draw(phrases, true);
+  const auto& choices = phrases.editor()->composition().candidates;
+  ASSERT(choices.size() >= 3);
+  const auto third = szvim::Decode(choices[2].text);
+  ASSERT(third.size() > 10);
+  // The abbreviated forms for choices two and three must still differ.
+  bool different = false;
+  for (int y = 102; y < 126; ++y)
+    for (int x = 0; x < 96; ++x) different |= ink(frame, 412 + x, y) != ink(frame, 544 + x, y);
+  ASSERT(different);
+  phrases.key("3", 3);
+  ASSERT_EQ(phrases.editor()->text(), third);
+}
+
 TEST(screen, preedit_surfaces_veto_and_input_limit) {
   test::Fixture f;
   Workspace app(f.docs);

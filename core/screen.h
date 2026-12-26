@@ -21,7 +21,8 @@ class Screen {
   void glyph(int x, int y, char32_t ch, bool inverse = false);
   void print(int x, int y, std::string_view s, int right = 784, bool inverse = false);
   int field(szvim::View text, size_t cursor, int y);
-  void candidate(int x, int y, std::string_view word, int full, int room, bool inverse);
+  void candidate(int x, int y, std::string_view word, int full, int room, bool inverse,
+                 std::string_view reference = {});
   void compositionHint(const szvim::Composition& c, const Workspace& app, int previewWidth);
   void compose(const szvim::Composition& c, const Workspace& app, int caretX, int caretY);
   void editor(const Workspace& app, const szvim::Editor& e);
