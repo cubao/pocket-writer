@@ -53,6 +53,7 @@ class Workspace {
 
   static constexpr uint32_t kIdleSave = 2000;
   static constexpr uint32_t kContinuousSave = 15000;
+  static constexpr const char* kDefaultLayout = "dvorak4tzx";
   static constexpr MenuItem kMenu[] = {
       {MenuItem::Back, "返回"},       {MenuItem::Save, "保存文稿"},     {MenuItem::Files, "文稿列表"},
       {MenuItem::New, "新建文稿"},    {MenuItem::Keyboard, "蓝牙键盘"}, {MenuItem::Sync, "Wi-Fi 同步"},

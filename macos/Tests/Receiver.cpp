@@ -39,6 +39,6 @@ bool testReceiver(const char* file, const char* layout) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 3 || !testReceiver(argv[1], "dvorak-mod") || !testReceiver(argv[2], "qwerty")) return 1;
+  if (argc != 3 || !testReceiver(argv[1], "") || !testReceiver(argv[2], "qwerty")) return 1;
   std::cout << "Both layout paths passed the X4 HID, szvim, pinyin and save checks.\n";
 }

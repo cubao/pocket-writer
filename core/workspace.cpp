@@ -57,7 +57,7 @@ std::string Workspace::remap(char ascii) const {
 
 void Workspace::configure(std::string_view scheme, std::string_view layout) {
   engine_.setScheme(scheme);
-  setLayout(layout);
+  if (!setLayout(layout)) setLayout(kDefaultLayout);
 }
 
 bool Workspace::report(Error error) {

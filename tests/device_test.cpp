@@ -17,9 +17,9 @@ struct X4 : test::Fixture {
   std::array<uint8_t, Screen::bytes> pixels;
   Screen frame{pixels.data()};
 
-  X4() {
+  explicit X4(std::string_view layout = "qwerty") {
     radios = {};
-    device.begin({}, "full", "qwerty");
+    device.begin({}, "full", layout);
     ASSERT(device.paint(frame));
     ASSERT(!device.changed());
   }
@@ -55,6 +55,24 @@ struct X4 : test::Fixture {
   }
 };
 }  // namespace
+
+TEST(device, default_dvorak_mod_and_saved_layout_override) {
+  X4 fresh("");
+  const auto& app = fresh.device.app();
+  ASSERT_EQ(std::string(app.layoutLabel()), "Dvorak (Mod)");
+  ASSERT_EQ(app.remap('f'), "i");
+  fresh.layouts();
+  ASSERT_EQ(app.layoutChoice(), 2u);
+  fresh.press(Button::Up);
+  fresh.press(Button::Up);
+  fresh.press(Button::Confirm);
+  ASSERT_EQ(std::string(app.layout()), "qwerty");
+  Workspace restored(fresh.docs);
+  restored.configure(app.scheme(), app.layout());
+  ASSERT_EQ(restored.remap('f'), "f");
+  restored.configure("full", "invalid");
+  ASSERT_EQ(std::string(restored.layout()), "dvorak4tzx");
+}
 
 TEST(device, layout_preview_cancel_and_apply_without_a_keyboard) {
   X4 s;

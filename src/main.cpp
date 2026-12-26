@@ -23,6 +23,8 @@ using namespace writer;
 constexpr auto pins = BoardConfig::XTEINK_X4.display;
 constexpr auto latch = static_cast<gpio_num_t>(BoardConfig::XTEINK_X4.power.latch0);
 constexpr uint32_t holdMs = 1200;
+// New default on upgrade, without modifying the old firmware's preference.
+constexpr const char* layoutKey = "layoutV2";
 InputManager buttons;
 SdFiles files;
 Documents docs(files);
@@ -102,7 +104,7 @@ void remember(bool sleeping = false) {
   if (cursor != lastCursor && prefs.putUShort("cursor", cursor)) lastCursor = cursor;
   store("last", lastFile, app.name());
   store("ime", lastScheme, app.scheme());
-  store("layout", lastLayout, app.layout());
+  store(layoutKey, lastLayout, app.layout());
   prefs.end();
 }
 
@@ -122,7 +124,13 @@ void mount() {
     lastFile = prefs.getString("last", "").c_str();
     lastCursor = prefs.getUShort("cursor", 0);
     lastScheme = prefs.getString("ime", "full").c_str();
-    lastLayout = prefs.getString("layout", "qwerty").c_str();
+    lastLayout = prefs.getString(layoutKey, "").c_str();
+    if (lastLayout.empty()) {
+      // Carry over an explicit non-default legacy layout. Once a layout is
+      // selected here even QWERTY survives subsequent boots and updates.
+      const auto legacy = prefs.getString("layout", "");
+      if (legacy != "qwerty") lastLayout = legacy.c_str();
+    }
     prefs.end();
   }
   device.begin(lastFile, lastScheme, lastLayout, lastCursor);

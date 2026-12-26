@@ -26,7 +26,7 @@ Simulator::Simulator(Documents& documents) : device_(documents) {
   check(texture_ != nullptr);
   radios = {};
   radios.desktop = true;
-  device_.begin({}, "full", "qwerty");
+  device_.begin({}, "full", {});
 }
 
 void Simulator::clearKeys() {

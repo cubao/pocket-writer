@@ -34,6 +34,16 @@ struct Session : test::Fixture {
     for (; *text; ++text) tap(*text == ' ' ? SDL_SCANCODE_SPACE : SDL_Scancode(SDL_SCANCODE_A + *text - 'a'));
   }
   void tick() { ASSERT(sim.step(++now)); }
+  void selectQwerty() {
+    tap(SDL_SCANCODE_F4);
+    for (int i = 0; i < 6; ++i) tap(SDL_SCANCODE_F8);
+    tap(SDL_SCANCODE_F4);
+    tap(SDL_SCANCODE_F7);
+    tap(SDL_SCANCODE_F7);
+    tap(SDL_SCANCODE_F4);
+    tick();
+    ASSERT_EQ(std::string(sim.device().app().layout()), "qwerty");
+  }
 };
 }  // namespace
 
@@ -42,6 +52,7 @@ TEST(simulator, real_sdl_events_to_hid_ime_autosave_and_sync) {
   s.tick();
   const auto& d = s.sim.device();
   ASSERT(d.connected());
+  s.selectQwerty();
   s.type("inihao");
   s.quit();
   s.tick();
@@ -81,6 +92,7 @@ TEST(simulator, buttons_and_checked_close) {
   s.tick();
   ASSERT_EQ(s.sim.device().app().page(), Page::Menu);
   s.tap(SDL_SCANCODE_F3);
+  s.selectQwerty();
   s.type("izhongwen ");
   s.files.failWrite = true;
   s.quit();
@@ -96,13 +108,7 @@ TEST(simulator, dvorak_mod_physical_keys_to_vim_pinyin_and_save) {
   Session s;
   s.tick();
   const auto& app = s.sim.device().app();
-  s.tap(SDL_SCANCODE_F4);
-  for (int i = 0; i < 6; ++i) s.tap(SDL_SCANCODE_F8);
-  s.tap(SDL_SCANCODE_F4);
-  s.tap(SDL_SCANCODE_F8);
-  s.tap(SDL_SCANCODE_F8);
-  s.tap(SDL_SCANCODE_F4);
-  s.tick();
+  // No layout picker or command required at first boot.
   ASSERT_EQ(std::string(app.layout()), "dvorak4tzx");
   // Physical US keys f ; f v a s translate to i n i h a o.
   s.type("f");
