@@ -17,6 +17,12 @@
 
 本次 [SANWA GSKBBT30BK 说明书](https://manuals.plus/sanwa/gskbbt30bk-folding-bluetooth-keyboard-manual) 标注蓝牙 5.1，Fn+Q/W/E 切换系统快捷键，未列出 BLE 档。实际连接 Mac 时，`SANWA KBD BT30` 的 HID 传输为 `Bluetooth`，连接事件来自 `CBClassicSession`，对应经典蓝牙。该模式不能与原版 X4 直连。
 
+## Mac 蓝牙键盘联调
+
+2026-12-26，在 Apple Silicon Mac、macOS 27.3 上，用 [Pocket Keys](../macos/README.md) 发布 BLE HID 键盘。Mac 确认服务注册和广播成功，随后收到了接收端读取报告描述及订阅输入的回调。进入转发、暂停、恢复和订阅结束后重新广播的状态均已观察到。没有向日志写入按键。X4 屏幕和实机保存结果需独立核对。
+
+主机上用 `make mac-test` 将两种布局的合成报告交给固件的键盘解码器。已验证全拼、英文、普通模式和保存。实际测试时让任一端使用 Dvorak (Mod)，另一端使用原始键位或 QWERTY。
+
 ## 电脑上先做
 
 ```sh

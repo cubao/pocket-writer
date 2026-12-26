@@ -19,6 +19,7 @@
 | `lib/` | 从 FreeInk SDK 导入的硬件库。`BleKeyboardHost` 在本仓维护，`KeyboardReports` 处理 HID 报告 |
 | `core/sync_server.*`、`web/index.html`、`scripts/sync.py` | 固件和主机共用的 HTTP 接口、离线单页、电脑端三方比较和本地 Git |
 | `host/`、`tests/` | 回放、回环服务、SDL2 模拟器、无线替身及内存盘。不会编入固件 |
+| `macos/` | 独立的 Pocket Keys 蓝牙键盘。只接收已启用且获得焦点的应用窗口事件。复用 `assets/layouts.inc`，独立构建，不编入 X4 |
 | `assets/`、`core/assets.S` | 两个只读二进制资源、索引、布局与网页的链接入口。见[重建说明](docs/assets.md) |
 
 ## 需要保持的行为
@@ -42,6 +43,7 @@ git diff --check
 
 - `make test` 编译主机程序并运行 C++、HTTP、Git 和确定性按键压力测试。`make sanitize` 开启 ASan 和 UBSan。可运行 `build/sanitize/editor_stress 400 10000` 做 400 万次按键回归。若失败，第三个参数为起始种子。
 - `make simulator` 需要 SDL2。只构建和无窗口测试，`make sim` 才打开窗口。命令行回放和本机同步示例见 [README](README.md)。
+- 修改 Pocket Keys 时在 macOS 上运行 `make mac-test`、`make mac` 和 `make mac-preview`。测试使用合成按键和固件实际解码器。实机验证要区分服务注册、广播、订阅及 X4 显示结果。保持通知加密、单接收端和失焦释放。不要记录键值或全局监听键盘。详见 [Pocket Keys](macos/README.md)。
 - `make web-test` 是可选真实浏览器测试。在虚拟环境中执行 `python -m pip install playwright==1.63.0` 和 `python -m playwright install chromium --only-shell`，或用 `CHROMIUM` 指向兼容的本机 Chromium 可执行文件。`WRITER_SCREENSHOTS=build/web make web-test` 可生成截图。测试使用虚构文稿。
 - `make firmware` 使用 `requirements.txt` 中固定的 PlatformIO，随后执行 `make image-check`。`make card-test` 使用这次构建安装的 SdFat 2.3.1，在进程内模拟 FAT32 和 exFAT，不访问实际存储设备。
 - `scripts/patch_sdfat.py` 校验来源与结果哈希，只补丁本项目 `.pio/libdeps/x4/SdFat`。更新依赖需一起复核补丁、哈希、干净安装和重复执行。改动 `.incbin` 资源时保持 CMake 和 `scripts/nimble.py` 的依赖一致。
