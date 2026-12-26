@@ -2,7 +2,7 @@
 
 把**阅星曈 X4 原版**做成一台离线写字机。用 BLE 键盘在 szvim 里写中文和英文，墨水屏显示纯文本，文稿直接保存在 microSD 卡。需要交换文件时，开一个临时 Wi-Fi 热点，在浏览器里收发文稿，或用电脑端脚本存进独立的本地 Git 仓库。
 
-**进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过。实机已从原厂系统进入 CrossPoint 2.1.0。Pocket Writer 应用包已写卡并回读校验，启动和蓝牙键盘仍待实测。见[上机记录](docs/bringup.md)。
+**进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过。原版 X4 已通过 CrossPoint 2.1.0 装入 Pocket Writer，实机能启动、操作菜单和扫描 BLE 设备。键盘配对和连续打字仍待用兼容键盘验证。见[上机记录](docs/bringup.md)。
 
 ![主机用固件同一份 800×480 单色帧缓冲渲染的中文拼音候选界面](docs/images/editor.png)
 
@@ -39,7 +39,7 @@ build/host/pocket-writer --root "$demo" --serve 8080
 3. 按 `i` 进入插入模式。默认全拼，`F2` 切中英文。`Esc` 先取消未选的拼音，再按一次回普通模式。`Ctrl+S` 保存已上屏的正文。
 4. 长按电源键约 1.2 秒或用 `:sleep` 保存并休眠。正常休眠记录当前文稿和光标。开机后重新进入普通模式。
 
-只接入一把支持认证配对的 **BLE HID 键盘**，最多记住 4 台。仅支持经典蓝牙、无认证配对或专用 NKRO 报告的键盘可能无法使用。扫描结果中右键重扫，左键可忘记已配对的键盘，返回键取消。X4 Pro、X4 Classic 和 X3 不在构建范围内。
+只接入一把支持认证配对的 **BLE HID 键盘**，最多记住 4 台。请看规格中的 **Bluetooth Low Energy** 或 **HOGP** 和配对方式。蓝牙版本号不足以判断协议。[ESP32-C3](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-guides/bt-architecture/overview.html) 无法连接经典蓝牙键盘。无认证配对或专用 NKRO 报告的键盘也可能无法使用。扫描结果中右键重扫，左键可忘记已配对的键盘，返回键取消。X4 Pro、X4 Classic 和 X3 不在构建范围内。
 
 ### 操作速查
 

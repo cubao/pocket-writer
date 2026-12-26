@@ -4,9 +4,18 @@
 
 - 2026-12-25，原版 X4 直连 Mac 和接 USB 集线器时都未能分配 USB 地址。读卡器正常。尚未通过串口读取芯片、活动分区、原厂闪存或 NVS，无法确认是否有出厂 USB 限制。
 - 已备份原卡的 22 个文件。按[上游说明](https://crosspointreader.com/unlock)准备的 `update.bin` 与 [CrossPoint 2.1.0](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/2.1.0) 的 X3/X4 发布包摘要一致。首次写卡在重新挂载后发现 128 KiB 不一致，分块重新写入并多次校验通过。用户确认 CrossPoint 正常启动可用。这一步不会开通 USB 刷写。
-- 再次备份包括 `update.bin` 和 CrossPoint 配置在内的 24 个文件。写入 `PocketWriter-X4.bin` 后，只读复挂与 FAT 检查通过，原有文件逐个校验不变。使用 CrossPoint 2.1.0 的镜像校验代码，在电脑上用文件和模拟的 X4 分区信息检查了卡上应用包。写字机实机安装和开机待确认。
+- 再次备份包括 `update.bin` 和 CrossPoint 配置在内的 24 个文件。写入 `PocketWriter-X4.bin` 后，只读复挂与 FAT 检查通过，原有文件逐个校验不变。使用 CrossPoint 2.1.0 的镜像校验代码，在电脑上用文件和模拟的 X4 分区信息检查了卡上应用包。
+- 2026-12-26，用户确认 Pocket Writer 正常启动，可查看菜单。蓝牙扫描能列出附近设备，未发现 `SANWA KBD BT30`。尚未验证备用槽切换、BLE 键盘配对、真机输入和文稿持久化。
 
 该次写字机应用构建来自 `81a5eab`，大小 5,050,368 字节，SHA-256 为 `739d7a60f39ee4d1fbdd5ef0c23a09cdf35937e6a7e26eb53b716f31636fe863`。重新链接后的摘要可能不同，使用对应构建报告核对。
+
+## 键盘能连电脑，X4 却搜不到
+
+1. 先断开电脑上的连接，让键盘进入配对模式。蓝灯闪烁时在 X4 重新扫描。键盘的系统快捷键和字母布局不参与设备发现。
+2. 查键盘能否用 [HID over GATT（HOGP）](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/hogp-v1-1_1755558551/HOGP_v1.1/out/en/index-en.html)。[ESP32-C3 只支持 BLE](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-guides/bt-architecture/overview.html)，无法通过更换软件栈获得经典蓝牙 BR/EDR。双模键盘需要切到 BLE 档。
+3. 在 Mac 上重新连接键盘，运行 `hidutil list`，查看该键盘所在行的 `Transport`。系统把经典蓝牙和低功耗蓝牙分别标为 `Bluetooth` 与 `BluetoothLowEnergy`。这里只能判断本次连接采用的协议。不要公开包含其他设备的完整清单。
+
+本次 [SANWA GSKBBT30BK 说明书](https://manuals.plus/sanwa/gskbbt30bk-folding-bluetooth-keyboard-manual) 标注蓝牙 5.1，Fn+Q/W/E 切换系统快捷键，未列出 BLE 档。实际连接 Mac 时，`SANWA KBD BT30` 的 HID 传输为 `Bluetooth`，连接事件来自 `CBClassicSession`，对应经典蓝牙。该模式不能与原版 X4 直连。
 
 ## 电脑上先做
 

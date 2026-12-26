@@ -177,6 +177,7 @@ void KeyboardPanel::draw(Screen& screen) const {
     case State::Scanning:
       screen.row(3, "正在查找附近的键盘…");
       screen.row(5, "请将键盘切换到蓝牙配对模式。");
+      screen.row(7, "仅支持低功耗蓝牙键盘，经典蓝牙键盘不会出现在列表中。");
       return screen.footer("约 6 秒后显示结果", "确认 提前结束扫描    返回 取消");
     case State::List: {
       const size_t start = selected_ / kRows * kRows;
@@ -186,7 +187,9 @@ void KeyboardPanel::draw(Screen& screen) const {
         const char* kind = p.saved ? "已配对" : BleKbd.device(p.index).hid ? "HID" : "其他";
         screen.row(i - start, p.name(), i == selected_, std::string(kind) + "  " + p.address());
       }
-      return screen.footer("上下选择   确认 连接   右键 重新扫描   返回 取消", "左键 忘记已配对的键盘");
+      return screen.footer(
+          "上下选择   确认 连接   右键 重新扫描   返回 取消",
+          count_ && peers_[selected_].saved ? "左键 忘记已配对的键盘" : "请选择支持 BLE HID 的键盘");
     }
     case State::Linking:
       screen.row(1, code_.empty() ? "正在连接键盘…" : "正在配对");
