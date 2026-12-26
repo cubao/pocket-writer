@@ -143,6 +143,8 @@ TEST(pinyin, double_schemes) {
   ASSERT_EQ(engine.Lookup("nihk").front().text, "你好");
   ASSERT(engine.setScheme("microsoft"));
   ASSERT(engine.CanTypeSemicolon("y", 1));
+  ASSERT(!engine.Lookup("y;").empty());
+  ASSERT(engine.Lookup("y{").empty());
   ASSERT(!engine.setScheme("unknown"));
   ASSERT(engine.setScheme("full"));
   ASSERT(!engine.CanTypeSemicolon("y", 1));

@@ -22,8 +22,8 @@ static_assert(std::size(readings) == std::size(syllables) + 1);
 uint16_t syllable(std::string_view s, int scheme) {
   if (scheme >= 0) {
     if (s.size() != 2 || s[0] < 'a' || s[0] > 'z') return 0;
-    int second = s[1] == ';' ? 26 : s[1] - 'a';
-    if (second < 0 || second >= 27) return 0;
+    if (s[1] != ';' && (s[1] < 'a' || s[1] > 'z')) return 0;
+    const int second = s[1] == ';' ? 26 : s[1] - 'a';
     return schemes[scheme].ids[(s[0] - 'a') * 27 + second];
   }
   // Match the full-pinyin spellings accepted by shouzibilu's syllable.cc.
