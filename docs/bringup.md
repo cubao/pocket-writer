@@ -23,6 +23,8 @@
 
 看到此提示就停止反复重启。改卡上文件名或换包不会影响这个分支。旧构建只提供纯文本同步，没有通过 Wi-Fi 或 SD 直接升级自己的入口。如果 USB 也不能用，应保留可用的写字机与文稿备份，不要假定组合键一定能提供恢复途径。要使用修改版布局，可先按[旧版设置步骤](../README.md#选择键盘布局)配置。已用旧构建的主机解码器回放 Pocket Keys 的合成报告，验证命令不改变正文，重新加载该布局后能输入和保存测试短句。
 
+在写字机正文页再次直连机身时，macOS 记录到 USB 地址分配和枚举失败，仍无 Espressif 串口。卡上已有经过校验的 CrossPoint 2.1.0 `update.bin`。按照[上游安装页](https://crosspointreader.com/unlock)接 USB 供电并用「上翻＋电源」开机，本次实测回到了旧写字机。不能依赖此前在原厂系统下奏效的入口。[上游恢复项目的说明](https://github.com/crosspoint-reader/escape-hatch/blob/203242fa3e78f94b1ab1da45cfee28de91813e1f/README.md#recovery-combo-boot-back-into-escape-hatch)也指出，启动固件本身需要实现按键检测。卡上的 `3d4b0e3` 沿用旧版切换逻辑，没有修复此限制。
+
 ## 键盘能连电脑，X4 却搜不到
 
 1. 先断开电脑上的连接，让键盘进入配对模式。蓝灯闪烁时在 X4 重新扫描。键盘的系统快捷键和字母布局不参与设备发现。
