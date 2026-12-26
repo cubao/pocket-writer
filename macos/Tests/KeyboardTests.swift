@@ -85,6 +85,15 @@ import Foundation
             try key(12, 2)
             try key(43)
             try key(36) // :w
+            // Dvorak (Mod), US keycaps: Shift+Q, "fmd pfja;ma" -> :ime ziranma.
+            try key(12, 2)
+            for pos: UInt16 in [3, 46, 2, 49, 35, 3, 38, 0, 41, 46, 0, 36] { try key(pos) }
+            try key(44) // / opens search without editing the document
+            try key(120) // F2 back to Chinese
+            for pos: UInt16 in [41, 3, 9, 15, 49, 53] { try key(pos) } // ;fvr -> nihk, Space, Esc
+            try key(0, 2) // A to append
+            for pos: UInt16 in [47, 37, 43, 16, 49] { try key(pos) } // .l,y -> vswf, Space
+            try key(1, 1)
             try bytes.write(to: output.appendingPathComponent(localDvorak ? "local.hid" : "physical.hid"))
         }
         print("Swift HID mappings, simultaneous keys, release and backpressure passed.")

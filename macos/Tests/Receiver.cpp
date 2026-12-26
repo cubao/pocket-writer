@@ -31,7 +31,7 @@ bool testReceiver(const char* file, const char* layout) {
   size_t checked = 0;
   freeink::KeyboardReports reports;
   uint32_t now = 0;
-  bool firstSave = false;
+  bool firstSave = false, searchCandidate = false, searchResult = false, insertCandidate = false;
   while (input.read(reinterpret_cast<char*>(bytes), 8)) {
     reports.feed(bytes, 8, ++now);
     freeink::KeyEvent ev;
@@ -42,14 +42,30 @@ bool testReceiver(const char* file, const char* layout) {
         continue;
       }
       app.key(key, now);
-      if (key == "Ctrl+S") firstSave = f.tmp.get("draft.txt") == "你好";
+      if (std::string_view(app.scheme()) != "ziranma") {
+        if (key == "Ctrl+S") firstSave = f.tmp.get("draft.txt") == "你好";
+        continue;
+      }
+      if (!app.editor()) return false;
+      const auto& editor = *app.editor();
+      const auto& ime = editor.composition();
+      if (editor.mode() == szvim::Mode::Search) {
+        if (ime.raw == "nihk")
+          searchCandidate = !ime.candidates.empty() && ime.candidates.front().text == "你好";
+        if (key == " ")
+          searchResult = editor.search() == U"你好" && !app.dirty() && f.tmp.get("draft.txt") == "你好iU";
+      }
+      if (editor.mode() == szvim::Mode::Insert && ime.raw == "vswf")
+        insertCandidate = !ime.candidates.empty() && ime.candidates.front().text == "中文";
     }
   }
   return input.eof() && !input.gcount() && !reports.takeOverflow() && checked == positions.size() &&
-         firstSave && !app.dirty() && f.tmp.get("draft.txt") == "你好iU";
+         firstSave && searchCandidate && searchResult && insertCandidate && !app.dirty() &&
+         f.tmp.get("draft.txt") == "你好iU中文";
 }
 
 int main(int argc, char** argv) {
   if (argc != 3 || !testReceiver(argv[1], "") || !testReceiver(argv[2], "qwerty")) return 1;
-  std::cout << "Both paths passed 95 printable ASCII keys, both Shifts, szvim, pinyin and saving.\n";
+  std::cout << "Both paths passed 95 printable ASCII keys, both Shifts, full pinyin, Ziranma, "
+               "search and saving.\n";
 }
