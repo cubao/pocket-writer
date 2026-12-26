@@ -4,6 +4,8 @@
 
 **进度**　主机编辑、模拟器、HTTP、Git 同步和内存盘测试已通过。原版 X4 已通过 CrossPoint 2.1.0 装入 Pocket Writer，实机能启动、操作菜单，并能通过 [Pocket Keys](macos/README.md) 配对 Mac 和打字。持续快打和重启后文稿核对仍待验证。见[上机记录](docs/bringup.md)。
 
+**升级风险**　实测旧构建 `81a5eab` 在一台无 USB 串口的 X4 上提示「无法切换系统」。写字机仍可用，但无法从它直接安装卡上的新包。若没有独立恢复途径，请先保留 CrossPoint。详见[这次切换失败的记录](docs/bringup.md#旧版无法切换系统)。
+
 ![主机用固件同一份 800×480 单色帧缓冲渲染的中文拼音候选界面](docs/images/editor.png)
 
 ## 先在电脑试写
@@ -53,7 +55,7 @@ X4 默认使用 **Dvorak (Mod)**，Pocket Keys 保持**原始键位**。从早�
 
 **Dvorak (Mod)** 沿用手自笔录的 `dvorak4tzx`。在默认全拼下，按美式 QWERTY 键帽位置敲 `f;fvas` 再按空格，相当于按 `i` 进入插入模式、输入 `nihao` 并选出「你好」。按 `Esc` 后，依次按 `Shift+Q`、逗号、回车执行 `:w`。Ctrl 组合键保留物理位置，仍可按原来的 `Ctrl+S` 保存。
 
-早期固件 `81a5eab` 可用 `:layout dvorak-mod` 或 `:layout dvorak4tzx`，没有选择页。新版也接受 `:layout dvorak(mod)`，单独输入 `:layout` 查看当前布局。
+早期固件 `81a5eab` 没有选择页。底栏显示 `qwerty` 时，Mac 保持「原始键位」，在正文按 `Esc`，输入 `:layout dvorak-mod` 并回车。看到 `dvorak4tzx` 后等 5 秒或正常保存并休眠，让设置写入 NVS。以后 Mac 仍用原始键位。新版也接受 `:layout dvorak(mod)`，单独输入 `:layout` 查看当前布局。
 
 ### 操作速查
 
