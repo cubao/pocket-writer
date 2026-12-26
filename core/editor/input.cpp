@@ -13,6 +13,15 @@ void Editor::CancelComposition() {
   parts_ = 0;
 }
 
+// Preserve uncommitted keys and the caret when reinterpreting the spelling.
+// Never learn a phrase across a scheme change or a corrected prefix.
+void Editor::Recompose(Engine& engine) {
+  learned_key_.clear();
+  learned_text_.clear();
+  parts_ = 0;
+  Refresh(engine);
+}
+
 void Editor::Refresh(Engine& engine) {
   auto& c = ime_;
   c.page = 0;
@@ -108,10 +117,7 @@ void Editor::InputKey(const std::string& key, Engine& engine) {
         Raw();
         return;
       }
-      learned_key_.clear();
-      learned_text_.clear();
-      parts_ = 0;
-      Refresh(engine);
+      Recompose(engine);
       return;
     }
     if (key == "Enter") {

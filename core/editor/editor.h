@@ -61,6 +61,7 @@ class Editor {
   // External text/selection changes (browser paste, click, drag, JS assignment).
   void Sync(std::optional<Text> text, size_t start, size_t end, bool backwards = false);
   void CancelComposition();
+  void Recompose(Engine& engine);
   void ResolveMappings(const std::vector<std::string>& values);
 
   Mode mode() const { return mode_; }

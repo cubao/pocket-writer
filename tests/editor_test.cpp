@@ -256,6 +256,21 @@ TEST(editor, learn_only_in_insert) {
   ASSERT_EQ(f.e.Highlight(), U"泥号");
 }
 
+TEST(editor, changing_schemes_does_not_learn_a_mixed_phrase) {
+  Fixture f;
+  ASSERT(f.engine.setScheme("ziranma"));
+  f.Type(U"inihk");
+  f.Key("ArrowLeft");
+  f.Type(U"2");
+  ASSERT_EQ(f.e.composition().raw, "hk");
+  ASSERT_EQ(f.e.text(), U"泥");
+  ASSERT(f.engine.setScheme("microsoft"));
+  f.e.Recompose(f.engine);
+  f.Type(U" ");
+  ASSERT_EQ(f.e.text(), U"泥好");
+  ASSERT_EQ(f.engine.learned(), 0u);
+}
+
 TEST(editor, insert_selection_and_externally_edited_document) {
   Fixture f(U"前后");
   f.Type(U"i");
