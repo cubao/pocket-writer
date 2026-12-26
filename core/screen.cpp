@@ -110,7 +110,7 @@ void Screen::footer(std::string_view status, std::string_view hint) {
   print(left, 439, hint);
 }
 
-void Screen::field(szvim::View text, size_t cursor, int y) {
+int Screen::field(szvim::View text, size_t cursor, int y) {
   const size_t col = szvim::Cells(text.substr(0, cursor));
   size_t offset = 0;
   while (!text.empty() && col - offset >= kColumns - 1) {
@@ -127,62 +127,137 @@ void Screen::field(szvim::View text, size_t cursor, int y) {
     offset += n;
   }
   // Keep the caret visible at the right edge even in a long name or search.
-  rect(left + std::min(visible, kColumns - 1) * cell - 1, y, 2, 24);
+  const int caret = left + int(visible) * cell;
+  rect(caret - 1, y, 2, 24);
+  return caret;
 }
 
-void Screen::compose(const szvim::Composition& c, const Workspace& app) {
-  constexpr int y = 389;
+void Screen::candidate(int x, int y, std::string_view word, int full, int room, bool inverse) {
+  if (full <= room) return print(x, y, word, x + room, inverse);
+  // Similar sentences often differ only at the end. Leave up to four Han
+  // characters there without slicing UTF-8 or copying the whole candidate.
+  const int tail = std::min(4, (room - cell) / (6 * cell)) * 2 * cell;
+  const int head = room - tail - cell;
+  int offset = 0;
+  szvim::VisitUtf8(word, [&](char32_t ch) {
+    const int advance = cell * szvim::Width(ch, offset / cell);
+    if (offset + advance <= head) glyph(x + offset, y, ch, inverse);
+    if (offset >= full - tail) glyph(x + room - full + offset, y, ch, inverse);
+    offset += advance;
+    return true;
+  });
+  glyph(x + head, y, U'…', inverse);
+}
+
+void Screen::compose(const szvim::Composition& c, const Workspace& app, int caretX, int caretY) {
+  const auto& scheme = app.pinyin();
+  std::string badge = c.dynamic() ? "短语" : scheme.label;
+  if (c.pages() > 1) badge += "  " + count(c.page + 1, c.pages());
+
+  constexpr size_t columns = 5;
+  constexpr size_t pageSize = szvim::Composition::page_size;
+  const size_t first = c.page * pageSize;
+  const size_t total = std::min(c.candidates.size() - first, pageSize);
+  int widths[pageSize]{};
+  int inner = std::max(32 * cell, int(c.raw.size() + 2) * cell + pixels(badge));
+  // Grow in four-cell increments so short keystrokes don't move the box.
+  for (size_t i = 0; i < total;) {
+    int rowWidth = -cell;
+    const size_t end = std::min(total, i + columns);
+    for (; i < end; ++i) {
+      widths[i] = pixels(c.candidates[first + i].text);
+      rowWidth += widths[i] + 3 * cell;
+    }
+    inner = std::max(inner, rowWidth);
+  }
+  constexpr int quantum = 4 * cell;
+  inner = std::min(right - left - 2 * cell, (inner + quantum - 1) / quantum * quantum);
+  const int w = inner + 2 * cell;
+  const int h = (1 + (total + columns - 1) / columns) * step;
+  const int x = std::clamp(caretX - cell, left, right - w);
+  // Reserve room for a full page before choosing the side. Partial spelling
+  // and the last page then stay on the same side of the line being edited.
+  const bool below = caretY + 26 + 3 * step <= divider;
+  const int y = below ? caretY + 26 : std::min(divider - 2, caretY - 2) - h;
+  const int start = x + cell, stop = start + inner;
+  rect(x, y, w, h, false);
+  rect(x, y, w, 1);
+  rect(x, y + h - 1, w, 1);
+  rect(x, y, 1, h);
+  rect(x + w - 1, y, 1, h);
+  rect(std::clamp(caretX - 6, x, x + w - 13), below ? y : y + h - 3, 13, 3);
+
+  print(start, y + 2, c.raw);
+  rect(start + int(c.caret) * cell - 1, y + 3, 2, 22);
+  // Solid spans are what Space will consume on this page. A dashed tail
+  // stays in preedit, e.g. the first half of the next double-pinyin pair.
+  const auto& parts = c.split.boundaries;
+  const int consumed = total ? c.candidates[first].consumed : 0;
+  for (size_t i = 1; i < parts.size(); ++i) {
+    const int from = parts[i - 1] * cell, to = parts[i] * cell - 3;
+    const int solid = std::clamp(consumed * cell, from, to);
+    rect(start + from, y + 25, solid - from, 1);
+    for (int pos = solid; pos < to; pos += 6) rect(start + pos, y + 25, 3, 1);
+  }
+  print(stop - pixels(badge), y + 2, badge);
+
+  // Keep all nine shortcuts visible. Reserve space for the other choices
+  // before ellipsizing a long phrase. Selection always uses its full text.
+  bool preview = false;
+  for (size_t i = 0; i < total;) {
+    const int yy = y + 2 + (i < columns ? step : step * 2);
+    int xx = start;
+    const size_t end = std::min(total, i + columns);
+    for (; i < end; ++i) {
+      const auto& word = c.candidates[first + i].text;
+      int room = stop - xx - 2 * cell;
+      for (size_t k = i + 1; k < end; ++k) room -= 3 * cell + std::min(8 * cell, widths[k]);
+      const int wordX = xx + 2 * cell;
+      if (i == 0) {
+        preview = widths[i] > room;
+        rect(xx, yy, 2 * cell + std::min(room, widths[i]) + 2, 24);
+        rect(xx + 17, yy + 3, 1, 18, false);
+      } else {
+        rect(xx, yy + 1, 17, 22);
+      }
+      glyph(xx + 2, yy, U'1' + i, true);
+      candidate(wordX, yy, word, widths[i], room, i == 0);
+      xx = wordX + std::min(room, widths[i]) + cell;
+    }
+  }
+
+  compositionHint(c, app, preview ? widths[0] : 0);
+}
+
+void Screen::compositionHint(const szvim::Composition& c, const Workspace& app, int previewWidth) {
   std::string_view notice = app.notice();
+  if (notice.empty() && app.saveFailed()) notice = "保存失败，修改仍在内存中。请重试或用 :w 新文件名";
   if (notice.empty() && c.raw.size() == szvim::Engine::kMaxInput)
     notice = "拼音已达上限，请先选词或按 Enter 保留字母";
   if (!notice.empty()) {
-    rect(left, divider - 31, right - left, 29);
-    print(left + cell, divider - 29, notice, right - cell, true);
+    rect(left, 436, right - left, 30);
+    return print(left + cell, 439, notice, right - cell, true);
   }
-  print(left, y, c.raw);
-  rect(left + c.caret * cell - 1, y + 1, 2, 23);
-  // Separate syllables without inserting extra characters into the caret offsets.
-  const auto& parts = c.split.boundaries;
-  if (parts.size() > 2)
-    for (size_t i = 1; i < parts.size(); ++i)
-      rect(left + parts[i - 1] * cell, y + 25, (parts[i] - parts[i - 1]) * cell - 3, 1);
-  // Keep the active scheme visible even when preedit replaces the status line.
-  const auto& scheme = app.pinyin();
-  std::string badge = c.dynamic() ? "" : scheme.label;
-  if (c.pages() > 1) {
-    badge += "  " + count(c.page + 1, c.pages());
-    if (left + int(c.raw.size() + 6) * cell + pixels(badge) <= right) badge += "  [ ]";
+  if (previewWidth) {
+    const size_t first = c.page * szvim::Composition::page_size;
+    print(left, 439, "空格选取");
+    return candidate(left + 10 * cell, 439, c.candidates[first].text, previewWidth, right - left - 10 * cell,
+                     false);
   }
-  print(right - pixels(badge), y, badge);
   if (c.candidates.empty()) {
-    if (c.dynamic()) return print(left, 429, "没有匹配项    Esc 取消");
-    if (!c.caret) return print(left, 429, "光标前没有拼音    End 移到末尾    Esc 取消");
-    auto hint = std::string("示例  你好  ") + scheme.example;
-    if (!app.prompt()) hint += "   F1 菜单切换方案";
-    print(left, 429, hint + "   Enter 保留字母   Esc 取消");
-    return;
+    if (c.dynamic()) return print(left, 439, "没有匹配项    Esc 取消");
+    if (!c.caret) return print(left, 439, "光标前没有拼音    End 移到末尾    Esc 取消");
+    const auto& scheme = app.pinyin();
+    std::string hint = std::string_view(scheme.id) == "full" ? "全拼" : "双拼每字两键";
+    hint += std::string("   你好 ") + scheme.example;
+    auto caps = app.keyLayout().keycaps(scheme.example);
+    if (caps != scheme.example) hint += "  键帽 " + caps;
+    if (!app.prompt()) hint += "   F1 切换方案";
+    return print(left, 439, hint + "   Esc 取消");
   }
-  const size_t first = c.page * szvim::Composition::page_size;
-  const size_t total = std::min(c.candidates.size() - first, szvim::Composition::page_size);
-  // Two rows, all nine numbered choices. Extra space goes to longer phrases.
-  for (size_t i = 0; i < total;) {
-    const size_t end = std::min(total, i + 5);
-    int x = left;
-    for (; i < end; ++i) {
-      const auto& word = c.candidates[first + i].text;
-      const int yy = i < 5 ? 419 : 449;
-      int room = right - x;
-      for (size_t k = i + 1; k < end; ++k)
-        room -= 3 * cell + std::min(8 * cell, pixels(c.candidates[first + k].text));
-      const int wordEnd = x + room - cell;
-      const bool longWord = pixels(word) > room - 3 * cell;
-      rect(x, yy, 17, 24);
-      glyph(x + 2, yy, U'1' + i, true);
-      print(x + 2 * cell, yy, word, wordEnd - (longWord ? cell : 0));
-      if (longWord) glyph(wordEnd - cell, yy, U'…');
-      x += std::min(room, pixels(word) + 3 * cell);
-    }
-  }
+  print(left, 439,
+        c.dynamic() ? "空格 首选    1-9 选词    Esc 取消"
+                    : "空格 首选    1-9 选词    [ ] 翻页    Enter 原文    Esc 取消");
 }
 
 void Screen::editor(const Workspace& app, const szvim::Editor& e) {
@@ -230,25 +305,30 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
     }
   }
 
+  const int caretX = origin + int(at.offset) * cell;
+  const int caretY = body + int(at.row - top) * step;
+  const auto& c = e.composition();
   if (e.mode() == szvim::Mode::Insert) {
     // Point into the cell that the next letter will fill, even between spaces.
-    const int x = origin + int(at.offset) * cell;
-    const int y = body + int(at.row - top) * step;
-    rect(x - 1, y, 2, 24);
-    rect(x - 1, y + 23, 8, 2);
+    rect(caretX - 1, caretY, 2, 24);
+    rect(caretX - 1, caretY + 23, 8, 2);
   }
 
-  if (!e.composition().raw.empty()) return compose(e.composition(), app);
   if (e.mode() == szvim::Mode::Command || e.mode() == szvim::Mode::Search) {
     auto prompt = e.command();
     if (e.mode() == szvim::Mode::Search) prompt = (e.backwards() ? U"?" : U"/") + e.search();
-    field(prompt, prompt.size(), 399);
+    const int x = field(prompt, prompt.size(), 399);
+    if (!c.raw.empty()) return compose(c, app, x, 399);
     print(left, 439, "Enter 确定    Esc 取消");
     return;
   }
   auto status = "行 " + to_string(at.number) + "  列 " + to_string(at.column + 1) + "   " +
                 count(text.size(), szvim::Editor::kMaxText) + " 字符   " + app.pinyin().label + "  " +
                 app.layoutLabel();
+  if (!c.raw.empty()) {
+    print(left, 399, status);
+    return compose(c, app, caretX, caretY);
+  }
   auto hint = app.notice();
   if (hint.empty() && app.saveFailed()) hint = "保存失败，修改仍在内存中。请重试或用 :w 新文件名";
   if (hint.empty() && !e.message().empty()) hint = szvim::Encode(e.message());
@@ -262,11 +342,15 @@ void Screen::editor(const Workspace& app, const szvim::Editor& e) {
 void Screen::files(const Workspace& app) {
   if (const auto* prompt = app.prompt()) {
     row(1, "文件名");
-    field(prompt->text(), prompt->cursor(), body + step * 3);
+    constexpr int y = body + step * 3;
+    const int x = field(prompt->text(), prompt->cursor(), y);
+    if (!prompt->composition().raw.empty()) {
+      print(left, 399, "支持 .txt 和 .md，省略扩展名时自动加 .txt");
+      return compose(prompt->composition(), app, x, y);
+    }
     rect(left, body + step * 4, right - left, 1);
     row(6, "支持 .txt 和 .md，省略扩展名时自动加 .txt");
     row(8, prompt->english() ? "英文输入" : "中文输入");
-    if (!prompt->composition().raw.empty()) return compose(prompt->composition(), app);
     return footer(app.notice(), "Enter 确定    F2 中英    Esc 取消");
   }
   const size_t first = app.selected() / kRows * kRows;

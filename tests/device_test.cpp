@@ -178,8 +178,8 @@ TEST(device, switch_to_ziranma_without_losing_the_unmatched_preedit) {
   ASSERT(!app.dirty() && app.editor()->text().empty());
   ASSERT(!ime.candidates.empty());
   ASSERT_EQ(ime.candidates.front().text, "中文");
-  // Both rows have numbered choices on the actual single-buffer display.
-  for (int y : {419, 449}) ASSERT_EQ(s.pixels[y * (Screen::width / 8) + 2], 0u);
+  // Both number badges sit under the caret, starting at x=76 on row one.
+  for (int y : {103, 131}) ASSERT_EQ(s.pixels[y * (Screen::width / 8) + 10], 0u);
   s.type(" ");
   ASSERT_EQ(app.editor()->text(), U"中文");
   s.choose(MenuItem::Pinyin);

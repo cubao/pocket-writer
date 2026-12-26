@@ -7,6 +7,13 @@
 
 using namespace writer;
 
+namespace {
+using Frame = std::array<uint8_t, Screen::bytes>;
+bool ink(const Frame& frame, int x, int y) {
+  return !(frame[y * (Screen::width / 8) + x / 8] & (128 >> (x & 7)));
+}
+}  // namespace
+
 TEST(screen, ciw_keeps_an_insertion_cell_after_a_full_soft_row) {
   for (bool numbers : {true, false}) {
     const size_t width = kColumns - (numbers ? kGutter : 0);
@@ -134,6 +141,110 @@ TEST(screen, framebuffer_and_cursor_limits) {
   ASSERT(!buf.front() && !buf.back());
 }
 
+TEST(screen, candidates_follow_caret_and_escape_restores_occluded_text) {
+  test::Fixture f;
+  f.tmp.put("a.txt", "one blue sky\nsecond line\nthird line\nlast line");
+  Workspace app(f.docs);
+  app.start("a.txt", 4);
+  app.key("i", 0);
+  Frame frame;
+  Screen screen(frame.data());
+  screen.draw(app, true);
+  const auto before = frame;
+  for (auto key : {"n", "i", "h", "a", "o"}) app.key(key, 1);
+  screen.draw(app, true);
+  // Cursor x=124, panel begins one cell to the left on the next row.
+  ASSERT(ink(frame, 112, 72) && ink(frame, 112, 155));
+  ASSERT(!ink(frame, 124, 100));
+  ASSERT(ink(frame, 124, 102) && ink(frame, 124, 131));
+  ASSERT(std::equal(before.begin(), before.begin() + 72 * 100, frame.begin()));
+  const auto first = frame;
+  app.key("PageDown", 2);
+  screen.draw(app, true);
+  ASSERT(frame != first);
+  app.key("PageUp", 3);
+  screen.draw(app, true);
+  ASSERT_EQ(frame, first);
+  app.key("Home", 4);
+  screen.draw(app, true);
+  ASSERT(ink(frame, 112, 72));
+  ASSERT(app.editor()->composition().candidates.empty());
+  app.key("End", 5);
+  screen.draw(app, true);
+  ASSERT_EQ(frame, first);
+  app.key("Escape", 6);
+  screen.draw(app, true);
+  ASSERT_EQ(frame, before);
+  ASSERT(!app.dirty());
+}
+
+TEST(screen, candidates_flip_above_the_last_visible_line_and_stay_inside_the_right_edge) {
+  test::Fixture f;
+  f.tmp.put("a.txt", std::string(9, '\n') + std::string(58, 'x'));
+  Workspace app(f.docs);
+  app.start("a.txt", 0);
+  for (auto key : {"G", "A"}) app.key(key, 0);
+  Frame frame;
+  Screen screen(frame.data());
+  screen.draw(app, true);
+  const auto before = frame;
+  for (auto key : {"s", "h", "i"}) app.key(key, 1);
+  screen.draw(app, true);
+  for (int y = 212; y < 296; ++y) {
+    ASSERT(ink(frame, 783, y));
+    ASSERT(!ink(frame, 784, y));
+  }
+  ASSERT(std::equal(before.begin() + 29600, before.begin() + 38400, frame.begin() + 29600));
+  app.key("Escape", 2);
+  screen.draw(app, true);
+  ASSERT_EQ(frame, before);
+}
+
+TEST(screen, search_and_file_name_use_their_own_preedit_anchor) {
+  test::Fixture f;
+  Workspace app(f.docs);
+  app.start();
+  Frame frame;
+  Screen screen(frame.data());
+  app.key("/", 0);
+  app.key("F2", 1);
+  for (size_t i = 0; i < 80; ++i) app.key("x", 2);
+  for (auto key : {"F2", "n", "i"}) app.key(key, 3);
+  screen.draw(app, true);
+  ASSERT(ink(frame, 783, 298) && ink(frame, 783, 381));
+  ASSERT(ink(frame, 760, 403));
+  for (auto key : {"Escape", "Escape", "Ctrl+O", "n", "F2", "n", "i"}) app.key(key, 4);
+  ASSERT_EQ(app.page(), Page::New);
+  ASSERT_EQ(app.prompt()->composition().raw, "ni");
+  screen.draw(app, true);
+  ASSERT(ink(frame, 16, 130));
+  ASSERT(ink(frame, 16, 156) && ink(frame, 16, 239));
+  app.key(" ", 5);
+  ASSERT_EQ(app.prompt()->text(), U"你");
+  screen.draw(app, true);
+  ASSERT(!ink(frame, 16, 239));
+}
+
+TEST(screen, double_pinyin_previews_the_prefix_that_space_will_commit) {
+  test::Fixture f;
+  Workspace app(f.docs);
+  app.configure("ziranma", "dvorak4tzx");
+  app.start();
+  for (char key : std::string_view("f;fv")) app.key(app.remap(key), 0);  // i nih
+  const auto& editor = *app.editor();
+  ASSERT_EQ(editor.composition().raw, "nih");
+  Frame frame;
+  Screen(frame.data()).draw(app, true);
+  for (int x = 76; x < 97; ++x) ASSERT(ink(frame, x, 97));
+  ASSERT(ink(frame, 100, 97) && !ink(frame, 104, 97) && ink(frame, 106, 97));
+  app.key(" ", 1);
+  ASSERT_EQ(editor.text(), U"你");
+  ASSERT_EQ(editor.composition().raw, "h");
+  app.key(app.remap('r'), 2);
+  app.key(" ", 3);
+  ASSERT_EQ(editor.text(), U"你好");
+}
+
 TEST(screen, preedit_surfaces_veto_and_input_limit) {
   test::Fixture f;
   Workspace app(f.docs);
@@ -142,11 +253,11 @@ TEST(screen, preedit_surfaces_veto_and_input_limit) {
   Screen screen(pixels.data());
   auto banner = [&]() {
     screen.draw(app, true);
-    return pixels[355 * 100 + 2] == 0;
+    return pixels[436 * 100 + 2] == 0;
   };
   for (auto key : {"i", "n", "i", "h", "a", "o"}) app.key(key, 1);
   ASSERT(!banner());
-  ASSERT_EQ(pixels[414 * 100 + 2], 0u);
+  ASSERT(ink(pixels, 76, 97));
   app.request(Action::Sleep);
   ASSERT(banner());
   ASSERT_EQ(app.takeAction(), Action::None);
@@ -157,4 +268,8 @@ TEST(screen, preedit_surfaces_veto_and_input_limit) {
   ASSERT(banner());
   app.key("Backspace", 4);
   ASSERT(!banner());
+  const auto sentence = app.editor()->composition().candidates.front().text;
+  ASSERT(szvim::Decode(sentence).size() > 30);
+  app.key(" ", 5);
+  ASSERT_EQ(app.editor()->text(), szvim::Decode(sentence));
 }

@@ -20,8 +20,10 @@ class Screen {
   void rect(int x, int y, int w, int h, bool black = true);
   void glyph(int x, int y, char32_t ch, bool inverse = false);
   void print(int x, int y, std::string_view s, int right = 784, bool inverse = false);
-  void field(szvim::View text, size_t cursor, int y);
-  void compose(const szvim::Composition& c, const Workspace& app);
+  int field(szvim::View text, size_t cursor, int y);
+  void candidate(int x, int y, std::string_view word, int full, int room, bool inverse);
+  void compositionHint(const szvim::Composition& c, const Workspace& app, int previewWidth);
+  void compose(const szvim::Composition& c, const Workspace& app, int caretX, int caretY);
   void editor(const Workspace& app, const szvim::Editor& e);
   void files(const Workspace& app);
   void keyboardLayout(const Workspace& app);
